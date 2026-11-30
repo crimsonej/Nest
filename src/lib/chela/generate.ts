@@ -4,6 +4,53 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chatComplete, extractJson, type AssistantConfig } from '@/lib/ai/server'
+
+/**
+ * Pulls question objects out of a model reply, even when the JSON is wrapped in text,
+ * fenced, a bare array, or cut off part-way (complete questions before the cut are kept).
+ */
+export function readQuestions(reply: string): unknown[] {
+  const text = reply.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '')
+  try {
+    const whole = extractJson(text)
+    if (Array.isArray(whole?.questions) && whole.questions.length) return whole.questions
+    if (Array.isArray(whole) && whole.length) return whole
+  } catch { /* fall through to salvage */ }
+  try {
+    const start = text.indexOf('['), end = text.lastIndexOf(']')
+    if (start >= 0 && end > start) {
+      const arr = JSON.parse(text.slice(start, end + 1))
+      if (Array.isArray(arr) && arr.some((q) => q && typeof q === 'object' && 'question' in q)) return arr
+    }
+  } catch { /* fall through */ }
+  // Salvage: parse every balanced {...} that is itself a question (works on cut-off replies).
+  const out: unknown[] = []
+  const starts: number[] = []
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') inString = false
+      continue
+    }
+    if (c === '"') inString = true
+    else if (c === '{') starts.push(i)
+    else if (c === '}' && starts.length) {
+      const begin = starts.pop()!
+      const chunk = text.slice(begin, i + 1)
+      if (/"question"\s*:/.test(chunk)) {
+        try {
+          const obj = JSON.parse(chunk)
+          if (obj && typeof obj === 'object' && typeof obj.question === 'string') out.push(obj)
+        } catch { /* not valid JSON on its own */ }
+      }
+    }
+  }
+  return out
+}
 import { OPTION_IDS, TRUE_FALSE_OPTIONS, type QuestionKind } from '@/lib/exam-prep'
 
 export const CHUNK_CHARS = 7000
@@ -162,16 +209,24 @@ export async function generateSuggestions(db: SupabaseClient, config: AssistantC
     examples.length ? `Existing questions (do not repeat):\n${examples.join('\n')}` : '',
   ].filter(Boolean).join('\n\n')
 
-  const reply = await chatComplete(config, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: prompt }], {
-    json: true, maxTokens: 7000, temperature: 0.6, timeoutMs: 100000,
-  })
+  const ask = (userPrompt: string, maxTokens: number) =>
+    chatComplete(config, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }], {
+      json: true, maxTokens, temperature: 0.4, timeoutMs: 90000,
+    })
 
-  let parsed: any
-  try {
-    parsed = extractJson(reply)
-  } catch {
-    throw new Error('Chela\u2019s answer was not in the expected format. Try again, or pick another model under AI Assistants.')
+  let reply = await ask(prompt, 4000)
+  let found = readQuestions(reply)
+  if (!found.length) {
+    // One stricter retry with fewer questions: some models wrap or cut off long JSON.
+    const fewer = Math.max(3, Math.min(opts.count, 5))
+    reply = await ask(`${prompt.replace(`Write ${opts.count} questions`, `Write ${fewer} questions`)}\n\nReply with the JSON object only: no explanations, no markdown, no thinking.`, 3000)
+    found = readQuestions(reply)
   }
+  if (!found.length) {
+    const start = reply.replace(/\s+/g, ' ').trim().slice(0, 160)
+    throw new Error(`Chela\u2019s answer was not in the expected format${start ? ` (it began: "${start}")` : ' (it was empty)'}. Try another model under AI Assistants.`)
+  }
+  const parsed = { questions: found }
 
   const existingWords = (existing || []).map((q) => words(q.prompt))
   const accepted: Clean[] = []

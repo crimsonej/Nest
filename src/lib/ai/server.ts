@@ -142,6 +142,11 @@ export async function chatComplete(
 
     // NVIDIA (build.nvidia.com) and OpenRouter speak the OpenAI chat format.
     const endpoint = config.provider === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : 'https://openrouter.ai/api/v1'
+    // Nemotron models reason first by default; that can use up the whole token allowance and
+    // leave an empty answer. "/no_think" switches the reasoning off for them.
+    if (config.provider === 'nvidia' && /nemotron/i.test(config.model)) {
+      messages = [{ role: 'system', content: '/no_think' }, ...messages]
+    }
     const response = await fetch(`${endpoint}/chat/completions`, {
       method: 'POST',
       signal: controller.signal,
@@ -163,7 +168,8 @@ export async function chatComplete(
       if (response.status === 429) throw new Error('The AI service is busy (rate limit). Try again in a minute.')
       throw new Error(detail || `${config.provider} returned ${response.status}.`)
     }
-    return stripThinking(data.choices?.[0]?.message?.content || '')
+    const message = data.choices?.[0]?.message || {}
+    return stripThinking(message.content || message.reasoning_content || message.reasoning || '')
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('The AI service took too long to answer. Try again.')
     if (error instanceof TypeError) throw new Error(`Could not reach ${config.provider}. Check the server's internet connection.`)
