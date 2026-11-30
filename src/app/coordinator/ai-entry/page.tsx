@@ -73,8 +73,8 @@ export default function AICoordinatorEntryPage() {
         if (!active) return
         if (response.ok && data.models?.length) {
           setModels(data.models)
-          setModel('gemini-2.5-flash')
-          setConnectionStatus(`Gemini ready · ${data.models.length} models available`)
+          setModel(data.models[0].id)
+          setConnectionStatus(`Saved connection ready · ${data.provider} · ${data.models[0].id}`)
         } else if (!response.ok) {
           setConnectionStatus('Enter a provider key to connect')
         }
@@ -290,7 +290,7 @@ export default function AICoordinatorEntryPage() {
               </div>
               <div>
                 <h2 className="text-base font-semibold text-text-primary">AI Provider & Credentials</h2>
-                <p className="text-xs text-text-muted">Use the server-configured Gemini connection or bring a provider key for this session.</p>
+                <p className="text-xs text-text-muted">Uses the connection saved under <a href="/coordinator/ai-assistants" className="font-semibold text-primary hover:underline">AI Assistants</a>. You can also paste a key here for this session only.</p>
               </div>
             </div>
 

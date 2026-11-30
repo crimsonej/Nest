@@ -1,0 +1,102 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { chatComplete, getAssistantConfig, DEFAULT_MODELS, type AiProvider, type AssistantId } from '@/lib/ai/server'
+
+export const runtime = 'edge'
+export const dynamic = 'force-dynamic'
+
+/**
+ * Coordinator settings for the AI assistants (Chela, Crimson).
+ * GET  -> settings, whether a key is set (never the key itself) and recent usage
+ * PUT  -> save settings; `api_key` replaces the saved key, `clear_key` removes it
+ * POST -> { action: 'test', id } sends a tiny request with the saved settings
+ */
+
+const IDS: AssistantId[] = ['chela', 'crimson']
+const PROVIDERS: AiProvider[] = ['nvidia', 'gemini', 'openrouter', 'claude']
+
+async function requireCoordinator() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: NextResponse.json({ error: 'Sign in first.' }, { status: 401 }) }
+  const { data: allowed } = await supabase.rpc('is_coordinator_user')
+  if (!allowed) return { error: NextResponse.json({ error: 'Only coordinators and admins can change AI settings.' }, { status: 403 }) }
+  return { user }
+}
+
+export async function GET() {
+  const auth = await requireCoordinator()
+  if (auth.error) return auth.error
+  const admin = createAdminClient()
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
+  const assistants = await Promise.all(
+    IDS.map(async (id) => {
+      const config = await getAssistantConfig(id)
+      if (!config) return null
+      const { apiKey, ...rest } = config
+      const { data: usage } = await admin.from('ai_usage').select('user_id').eq('assistant_id', id).gte('created_at', since).limit(5000)
+      return {
+        ...rest,
+        has_key: Boolean(apiKey),
+        key_hint: apiKey ? `…${apiKey.slice(-4)}` : null,
+        usage_24h: usage?.length || 0,
+        users_24h: new Set((usage || []).map((row) => row.user_id)).size,
+      }
+    })
+  )
+  return NextResponse.json({ assistants: assistants.filter(Boolean), default_models: DEFAULT_MODELS })
+}
+
+export async function PUT(request: Request) {
+  const auth = await requireCoordinator()
+  if (auth.error) return auth.error
+  const body = await request.json().catch(() => ({}))
+  const id = body.id as AssistantId
+  if (!IDS.includes(id)) return NextResponse.json({ error: 'Unknown assistant.' }, { status: 400 })
+
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: auth.user.id }
+  if (typeof body.enabled === 'boolean') patch.enabled = body.enabled
+  if (PROVIDERS.includes(body.provider)) patch.provider = body.provider
+  if (typeof body.model === 'string' && body.model.trim()) patch.model = body.model.trim().slice(0, 200)
+  for (const field of ['instructions', 'allowed', 'forbidden'] as const) {
+    if (typeof body[field] === 'string') patch[field] = body[field].slice(0, 6000)
+  }
+  if (Number.isFinite(body.daily_limit)) patch.daily_limit = Math.min(1000, Math.max(0, Math.round(body.daily_limit)))
+  if (Number.isFinite(body.max_reply_tokens)) patch.max_reply_tokens = Math.min(4000, Math.max(100, Math.round(body.max_reply_tokens)))
+  if (Number.isFinite(body.temperature)) patch.temperature = Math.min(1.5, Math.max(0, Number(body.temperature)))
+
+  const admin = createAdminClient()
+  const { error } = await admin.from('ai_assistants').update(patch).eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  if (body.clear_key) {
+    await admin.from('ai_assistant_secrets').delete().eq('assistant_id', id)
+  } else if (typeof body.api_key === 'string' && body.api_key.trim()) {
+    const { error: keyError } = await admin
+      .from('ai_assistant_secrets')
+      .upsert({ assistant_id: id, api_key: body.api_key.trim(), updated_at: new Date().toISOString() })
+    if (keyError) return NextResponse.json({ error: keyError.message }, { status: 500 })
+  }
+  return NextResponse.json({ success: true })
+}
+
+export async function POST(request: Request) {
+  const auth = await requireCoordinator()
+  if (auth.error) return auth.error
+  const body = await request.json().catch(() => ({}))
+  if (body.action !== 'test' || !IDS.includes(body.id)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
+
+  const config = await getAssistantConfig(body.id)
+  if (!config) return NextResponse.json({ error: 'Assistant not found.' }, { status: 404 })
+  if (!config.apiKey) return NextResponse.json({ error: `No ${config.provider} API key is saved yet.` }, { status: 400 })
+
+  const started = Date.now()
+  try {
+    const reply = await chatComplete(config, [{ role: 'user', content: 'Reply with the single word: ready' }], { maxTokens: 20, temperature: 0, timeoutMs: 25000 })
+    return NextResponse.json({ success: true, reply: reply.trim().slice(0, 80), ms: Date.now() - started, provider: config.provider, model: config.model })
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'The test request failed.' }, { status: 502 })
+  }
+}

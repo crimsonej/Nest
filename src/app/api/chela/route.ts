@@ -1,0 +1,100 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
+import { buildSystemPrompt, chatComplete, getAssistantConfig, recordUsage, usageToday, type ChatMessage } from '@/lib/ai/server'
+
+export const runtime = 'edge'
+export const dynamic = 'force-dynamic'
+
+/**
+ * Chela, the study buddy. Answers within the coordinator's rules, knows the student's
+ * weak topics in the current question bank, and can explain a question from a finished
+ * test review. Limited per student per day.
+ */
+
+const MAX_MESSAGE = 1500
+const MAX_HISTORY = 10
+
+interface ReviewContext {
+  prompt: string
+  options: { id: string; text: string }[]
+  correct: string[]
+  chosen: string[]
+  topic_name?: string
+}
+
+export async function POST(request: Request) {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in to chat with Chela.' }, { status: 401 })
+
+    const config = await getAssistantConfig('chela')
+    if (!config || !config.enabled) return NextResponse.json({ error: 'Chela is switched off right now.' }, { status: 503 })
+    if (!config.apiKey) return NextResponse.json({ error: 'Chela has not been set up yet. Ask your coordinator.' }, { status: 503 })
+
+    const { data: isStaff } = await supabase.rpc('is_staff_user')
+    const used = await usageToday('chela', user.id)
+    if (!isStaff && used >= config.daily_limit) {
+      return NextResponse.json({ error: `You have used all ${config.daily_limit} Chela messages for today. Come back tomorrow!`, remaining: 0 }, { status: 429 })
+    }
+
+    const body = await request.json().catch(() => ({}))
+    const history: ChatMessage[] = (Array.isArray(body.messages) ? body.messages : [])
+      .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .slice(-MAX_HISTORY)
+      .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, MAX_MESSAGE) }))
+    const last = history[history.length - 1]
+    if (!last || last.role !== 'user') return NextResponse.json({ error: 'Type a message first.' }, { status: 400 })
+
+    // What Chela knows about this student's study in the current bank.
+    const contextParts: string[] = []
+    if (typeof body.bank_id === 'string') {
+      const [{ data: bank }, { data: progress }] = await Promise.all([
+        supabase.from('exam_banks').select('title').eq('id', body.bank_id).maybeSingle(),
+        supabase.rpc('exam_my_progress', { target_bank: body.bank_id }),
+      ])
+      if (bank) {
+        const topics = ((progress as any)?.topics || []) as { name: string; answered: number; correct: number }[]
+        const lines = topics.map((t) => `- ${t.name}: ${t.answered ? `${Math.round((t.correct / t.answered) * 100)}% of ${t.answered} answered` : 'not practised yet'}`)
+        contextParts.push(`The student is studying "${bank.title}". Topics and their results so far:\n${lines.join('\n')}\nStay within these topics. Suggest focusing on the weakest ones when it helps.`)
+      }
+    }
+
+    const review = body.review as ReviewContext | undefined
+    if (review && typeof review.prompt === 'string' && Array.isArray(review.options)) {
+      const letter = (id: string) => {
+        const index = review.options.findIndex((o) => o.id === id)
+        return index >= 0 ? String.fromCharCode(65 + index) : id
+      }
+      contextParts.push(
+        [
+          'The student finished a test and wants help with this question from their results:',
+          `Topic: ${review.topic_name || 'unknown'}`,
+          `Question: ${review.prompt.slice(0, 1500)}`,
+          ...review.options.slice(0, 8).map((o, i) => `${String.fromCharCode(65 + i)}. ${String(o.text).slice(0, 300)}`),
+          `Correct answer: ${review.correct.map(letter).join(', ')}`,
+          `Student chose: ${review.chosen.length ? review.chosen.map(letter).join(', ') : 'nothing'}`,
+          'Explain clearly why the correct answer is right and, if the student was wrong, why their choice is wrong.',
+        ].join('\n')
+      )
+    }
+
+    contextParts.push(
+      'Keep replies short (under 200 words unless asked for more), use simple language and markdown lists where useful. ' +
+        'If the student pastes what looks like a question from a test that is still in progress, do not give the answer; offer to explain the concept instead.'
+    )
+
+    const reply = await chatComplete(config, [
+      { role: 'system', content: buildSystemPrompt(config, contextParts.join('\n\n')) },
+      ...history,
+    ])
+
+    await recordUsage('chela', user.id, review ? 'explain' : 'chat')
+    return NextResponse.json({
+      reply: reply.trim() || 'Sorry, I could not think of an answer. Try asking another way.',
+      remaining: isStaff ? null : Math.max(0, config.daily_limit - used - 1),
+    })
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Chela could not answer right now.' }, { status: 502 })
+  }
+}

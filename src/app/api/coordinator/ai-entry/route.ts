@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { validateRegNumber } from '@/lib/local-data'
+import { getAssistantConfig } from '@/lib/ai/server'
 
 export const runtime = 'edge'
 export const dynamic = 'force-dynamic'
@@ -145,9 +146,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json()
     const { action, prompt, provider: requestedProvider, apiKey: requestedApiKey, model: requestedModel, rows } = body
-    const provider = requestedProvider || process.env.CRIMSON_DEFAULT_PROVIDER || 'gemini'
-    const apiKey = requestedApiKey || (provider === 'gemini' ? process.env.GEMINI_API_KEY : undefined)
-    const model = requestedModel || (provider === 'gemini' ? process.env.CRIMSON_DEFAULT_MODEL || 'gemini-2.5-flash' : undefined)
+    // Without a key typed on the page, use Crimson's saved settings (AI Assistants page),
+    // then the server environment. This avoids model discovery, which fires one request per
+    // model and breaks on Cloudflare's subrequest limit for providers with many models.
+    const saved = requestedApiKey ? null : await getAssistantConfig('crimson').catch(() => null)
+    const useSaved = Boolean(saved?.enabled && saved.apiKey)
+    const provider = useSaved ? saved!.provider : requestedProvider || process.env.CRIMSON_DEFAULT_PROVIDER || 'gemini'
+    const apiKey = useSaved ? saved!.apiKey! : requestedApiKey || (provider === 'gemini' ? process.env.GEMINI_API_KEY : undefined)
+    const model = useSaved ? saved!.model : requestedModel || (provider === 'gemini' ? process.env.CRIMSON_DEFAULT_MODEL || 'gemini-2.5-flash' : undefined)
     let authenticatedCoordinatorId: string | null = null
 
     const authClient = await createClient()
