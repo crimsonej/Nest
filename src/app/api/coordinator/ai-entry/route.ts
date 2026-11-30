@@ -51,7 +51,9 @@ async function discoverModels(provider: Provider, apiKey: string) {
   })).filter((model: any) => model.id)
 }
 
-function extractJson(text: string) {
+function extractJson(raw: string) {
+  // Reasoning models may put their thinking in <think>…</think> before the JSON.
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '')
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1]
   const candidate = fenced || text.slice(text.indexOf('{') >= 0 ? text.indexOf('{') : 0)
   return JSON.parse(candidate)
@@ -189,8 +191,12 @@ export async function POST(request: Request) {
 
     if (action === 'configured') {
       if (!apiKey || !provider || !model) return NextResponse.json({ error: 'The configured AI provider is unavailable.' }, { status: 503 })
-      const usable = await testProviderModel(provider as Provider, apiKey, model)
-      if (!usable) return NextResponse.json({ error: 'The configured AI model did not respond.' }, { status: 503 })
+      // A saved connection is checked with "Test connection" on the AI Assistants page. Test-calling
+      // here with a 2-token reply wrongly failed for reasoning models and showed "no connection".
+      if (!useSaved) {
+        const usable = await testProviderModel(provider as Provider, apiKey, model)
+        if (!usable) return NextResponse.json({ error: 'The configured AI model did not respond.' }, { status: 503 })
+      }
       return NextResponse.json({
         success: true,
         provider,

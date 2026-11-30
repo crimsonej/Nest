@@ -285,12 +285,12 @@ export default function AICoordinatorEntryPage() {
             <h1 className="mt-1 text-3xl font-bold text-text-primary">Crimson AI Entry Agent</h1>
             <p className="text-xs text-text-muted mt-1">Ndejje University - Kampala Campus Data Management</p>
           </div>
-          <div className="relative flex items-center gap-2 rounded-full border border-primary/20 bg-surface px-4 py-2 text-xs font-semibold text-primary shadow-sm">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-success" />
+          <div className="relative flex max-w-full items-center gap-2 rounded-full border border-primary/20 bg-surface px-4 py-2 text-xs font-semibold text-primary shadow-sm">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              {models.length > 0 && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" />}
+              <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${models.length ? 'bg-success' : 'bg-text-muted'}`} />
             </span>
-            Gemini workspace ready
+            <span className="truncate">{models.length ? `Ready · ${model}` : 'Not connected'}</span>
           </div>
         </div>
         <div className="relative mt-6 grid gap-2 text-xs sm:grid-cols-3">

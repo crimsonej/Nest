@@ -143,7 +143,7 @@ export function StudentExamPrep() {
   }))
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-24">
       {/* Header */}
       <div className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-5 shadow-lg backdrop-blur-xl sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -176,14 +176,14 @@ export function StudentExamPrep() {
 
       {bank && (
         <>
-          <div className="flex gap-1 overflow-x-auto rounded-2xl border border-border bg-surface p-1" role="tablist">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface p-1" role="tablist">
             {([
               ['practice', 'Practice', Play],
               ['progress', 'My progress', History],
               ['papers', 'Past papers', FileText],
             ] as [Tab, string, typeof Play][]).map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-                className={cn('flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
+                className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-semibold transition-colors sm:gap-2 sm:px-3 sm:text-sm',
                   tab === id ? 'bg-primary text-white shadow-sm' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary')}>
                 <Icon className="h-4 w-4" /> {label}
               </button>

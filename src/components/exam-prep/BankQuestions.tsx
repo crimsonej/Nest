@@ -134,7 +134,7 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
   return (
     <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
       {/* Topics */}
-      <Card className="h-fit">
+      <Card className="order-last h-fit lg:order-none">
         <div className="p-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-text-muted">Topics</h3>
           <ul className="mt-3 space-y-1">
@@ -154,7 +154,7 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
                 <li key={topic.id} className={cn('group rounded-xl border transition-colors', active ? 'border-primary/50 bg-primary/5' : 'border-transparent hover:bg-surface-hover')}>
                   <button type="button" onClick={() => setTopicId(topic.id)} className="flex w-full items-start gap-2 px-3 py-2 text-left">
                     <span className="min-w-0 flex-1">
-                      <span className={cn('block truncate text-sm font-semibold', !topic.is_active && 'text-text-muted line-through')}>{topic.name}</span>
+                      <span className={cn('line-clamp-2 block text-sm font-semibold leading-snug', !topic.is_active && 'text-text-muted line-through')}>{topic.name}</span>
                       <span className="block text-[11px] text-text-muted">{c.on} on · {c.total} total{c.review ? ` · ${c.review} to review` : ''}</span>
                     </span>
                   </button>
@@ -190,9 +190,22 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
 
       {/* Questions */}
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        {/* Small screens: pick the topic from a dropdown instead of the long list. */}
+        <div className="lg:hidden">
+          <Select
+            label="Topic"
+            value={topicId}
+            onChange={setTopicId}
+            options={[
+              { value: ALL_TOPICS, label: `All questions (${questions.length})` },
+              ...topics.map((t) => ({ value: t.id, label: `${t.name} (${counts[t.id]?.total || 0})` })),
+              ...(reviewCount ? [{ value: REVIEW_TOPIC, label: `Needs review (${reviewCount})` }] : []),
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center">
           <div className="flex-1"><Input placeholder="Search questions…" value={search} onChange={(e) => setSearch(e.target.value)} icon={<Search className="h-4 w-4" />} aria-label="Search questions" /></div>
-          <div className="flex rounded-xl border border-border bg-surface p-1 text-xs font-semibold">
+          <div className="flex self-start rounded-xl border border-border bg-surface p-1 text-xs font-semibold">
             {([['all', 'All'], ['review', 'To review'], ['off', 'Switched off']] as [Filter, string][]).map(([v, l]) => (
               <button key={v} type="button" onClick={() => setFilter(v)} className={cn('rounded-lg px-2.5 py-1.5', filter === v ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary')}>{l}</button>
             ))}

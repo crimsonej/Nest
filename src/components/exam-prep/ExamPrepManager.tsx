@@ -64,7 +64,7 @@ export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }
           </div>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto rounded-2xl border border-border bg-surface p-1" role="tablist">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface p-1 sm:grid-cols-5" role="tablist">
           {([
             ['analytics', 'Analytics', BarChart3],
             ['questions', 'Questions', ListChecks],
@@ -73,7 +73,7 @@ export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }
             ['papers', 'Past papers', FileText],
           ] as [Tab, string, typeof BarChart3][]).map(([id, label, Icon]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-              className={cn('flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
+              className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-semibold transition-colors sm:gap-2 sm:px-3 sm:text-sm',
                 tab === id ? 'bg-primary text-white shadow-sm' : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary')}>
               <Icon className="h-4 w-4" /> {label}
             </button>
