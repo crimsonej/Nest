@@ -171,15 +171,20 @@ export async function POST(request: Request) {
 
     if (action === 'models') {
       if (!apiKey || !provider) return NextResponse.json({ error: 'Provider and API key are required.' }, { status: 400 })
-      const discoveredModels = await discoverModels(provider as Provider, apiKey)
-      const candidates = discoveredModels.filter((item: any) => !/(embed|guard|safety|translate|vision|video|diffusion|clip|retriever|detector|deplot|cosmos|neva|vila)/i.test(item.id))
-      const testedModels: DiscoveredModel[] = []
-      for (let index = 0; index < candidates.length; index += 5) {
-        const batch = candidates.slice(index, index + 5)
-        const results = await Promise.all(batch.map(async (item: any) => ({ item, usable: await testProviderModel(provider as Provider, apiKey, item.id).catch(() => false) })))
-        testedModels.push(...results.filter((result) => result.usable).map((result) => result.item))
+      const discoveredModels: DiscoveredModel[] = await discoverModels(provider as Provider, apiKey)
+      const candidates = discoveredModels.filter((item) => !/(embed|guard|safety|translate|vision|video|diffusion|clip|retriever|detector|deplot|cosmos|neva|vila|reward|parse)/i.test(item.id))
+      // Cloudflare allows about 50 outgoing requests per call, so only a few preferred chat
+      // models are test-called; the rest are listed untested. (Testing every NVIDIA model
+      // used to exceed the limit and the page reported "connection failed".)
+      const preferred = /(llama-3\.3-70b|llama-3\.1-8b|nemotron-super|mixtral|gemini-2\.5-flash|gemini-2\.0-flash|haiku|sonnet)/i
+      const toTest = [...candidates.filter((m) => preferred.test(m.id)), ...candidates.filter((m) => !preferred.test(m.id))].slice(0, 6)
+      const results = await Promise.all(toTest.map(async (item) => ({ item, usable: await testProviderModel(provider as Provider, apiKey, item.id).catch(() => false) })))
+      const working = results.filter((r) => r.usable).map((r) => r.item)
+      if (!working.length) {
+        return NextResponse.json({ error: `The ${provider} key was accepted for listing models, but none of the tested chat models answered. Check the key's access on the provider's site.` }, { status: 502 })
       }
-      return NextResponse.json({ success: true, provider, models: testedModels, discovered: discoveredModels.length, tested: candidates.length })
+      const untested = candidates.filter((m) => !toTest.includes(m))
+      return NextResponse.json({ success: true, provider, models: [...working, ...untested], discovered: discoveredModels.length, tested: toTest.length })
     }
 
     if (action === 'configured') {

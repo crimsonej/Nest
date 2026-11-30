@@ -68,8 +68,11 @@ export async function PUT(request: Request) {
   if (Number.isFinite(body.temperature)) patch.temperature = Math.min(1.5, Math.max(0, Number(body.temperature)))
 
   const admin = createAdminClient()
-  const { error } = await admin.from('ai_assistants').update(patch).eq('id', id)
+  const { data: updated, error } = await admin.from('ai_assistants').update(patch).eq('id', id).select('id')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!updated?.length) {
+    return NextResponse.json({ error: 'The server could not save settings. Check that SUPABASE_SERVICE_ROLE_KEY is set in Cloudflare Pages.' }, { status: 500 })
+  }
 
   if (body.clear_key) {
     await admin.from('ai_assistant_secrets').delete().eq('assistant_id', id)

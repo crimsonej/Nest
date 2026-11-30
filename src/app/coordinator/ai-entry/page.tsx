@@ -37,6 +37,8 @@ interface Message {
 export default function AICoordinatorEntryPage() {
   const [provider, setProvider] = useState('gemini')
   const [apiKey, setApiKey] = useState('')
+  const [savingFor, setSavingFor] = useState<'crimson' | 'chela' | null>(null)
+  const [savedMessage, setSavedMessage] = useState('')
   const [models, setModels] = useState<ModelOption[]>([])
   const [model, setModel] = useState('')
   const [discovering, setDiscovering] = useState(false)
@@ -86,6 +88,26 @@ export default function AICoordinatorEntryPage() {
     checkConfiguredProvider()
     return () => { active = false }
   }, [])
+
+  async function saveKeyFor(assistant: 'crimson' | 'chela') {
+    setSavingFor(assistant)
+    setSavedMessage('')
+    setConnectionError('')
+    try {
+      const res = await fetch('/api/ai-assistants', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: assistant, provider, model, api_key: apiKey.trim(), enabled: true }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not save the key.')
+      setSavedMessage(`Saved for ${assistant === 'crimson' ? 'Crimson' : 'Chela'} (${provider} · ${model}). Change it any time under AI Assistants.`)
+    } catch (error) {
+      setConnectionError(readableRequestError(error, 'Could not save the key.'))
+    } finally {
+      setSavingFor(null)
+    }
+  }
 
   async function handleDiscoverModels() {
     if (!apiKey.trim()) {
@@ -340,9 +362,18 @@ export default function AICoordinatorEntryPage() {
                 {models.length ? <Wifi className="h-3.5 w-3.5 animate-pulse motion-reduce:animate-none" /> : <Cpu className="h-3.5 w-3.5" />}
                 {connectionStatus}
               </span>
-              <span className="inline-flex items-center gap-1 text-text-muted"><LockKeyhole className="h-3.5 w-3.5" />Key is never saved by NEST</span>
+              <span className="inline-flex items-center gap-1 text-text-muted"><LockKeyhole className="h-3.5 w-3.5" />Not saved unless you press Save below</span>
               {connectionError && <span className="text-danger">{connectionError}</span>}
             </div>
+
+            {apiKey.trim() && model && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-success/30 bg-success/5 p-3 text-xs">
+                <span className="mr-auto font-semibold text-text-secondary">This key works. Save it so you don&apos;t have to paste it again:</span>
+                <Button size="sm" variant="outline" onClick={() => saveKeyFor('crimson')} loading={savingFor === 'crimson'}>Save for Crimson</Button>
+                <Button size="sm" variant="outline" onClick={() => saveKeyFor('chela')} loading={savingFor === 'chela'}>Save for Chela</Button>
+              </div>
+            )}
+            {savedMessage && <p className="text-xs font-semibold text-success" role="status">{savedMessage}</p>}
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm transition-shadow duration-300 hover:shadow-md space-y-4">

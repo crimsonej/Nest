@@ -119,8 +119,14 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
     })
     const data = await res.json().catch(() => ({}))
     setSaving(false)
-    if (!res.ok) return toast.error(data.error || 'Could not save.')
+    if (!res.ok) {
+      const message = data.error || `Could not save (error ${res.status}).`
+      setTestResult({ ok: false, text: message })
+      return toast.error(message)
+    }
+    const savedKey = Boolean(apiKey.trim())
     setApiKey('')
+    setTestResult({ ok: true, text: savedKey ? 'Key saved. Press Test connection to check it works.' : 'Settings saved.' })
     toast.success(`${form.display_name} saved`)
     onSaved()
   }
@@ -173,7 +179,8 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
             placeholder={assistant.has_key ? `Saved (${assistant.keySource === 'environment' ? 'from server environment' : assistant.key_hint}). Paste a new key to replace it.` : form.provider === 'nvidia' ? 'nvapi-…' : 'Paste the key'}
             helperText="Stored on the server only. It is never sent back to any browser." />
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={test} loading={testing} disabled={dirty || !assistant.has_key} title={dirty ? 'Save first' : undefined}><Zap className="h-4 w-4" /> Test connection</Button>
+            {dirty && <Button size="sm" onClick={() => save()} loading={saving}><KeyRound className="h-4 w-4" /> Save{apiKey.trim() ? ' key' : ''}</Button>}
+            <Button size="sm" variant="outline" onClick={test} loading={testing} disabled={dirty || !assistant.has_key} title={dirty ? 'Save first' : !assistant.has_key ? 'Save a key first' : undefined}><Zap className="h-4 w-4" /> Test connection</Button>
             {assistant.keySource === 'saved' && <Button size="sm" variant="ghost" onClick={() => save({ clear_key: true })}>Remove saved key</Button>}
           </div>
           {testResult && (
