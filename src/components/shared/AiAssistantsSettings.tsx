@@ -26,7 +26,7 @@ interface Assistant {
   temperature: number
   has_key: boolean
   key_hint: string | null
-  keySource: 'saved' | 'environment' | 'none'
+  keySource: 'saved' | 'shared' | 'environment' | 'none'
   usage_24h: number
   users_24h: number
 }
@@ -243,7 +243,7 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
             </button>
           )}
           <Input label="API key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off"
-            placeholder={assistant.has_key ? `Saved (${assistant.keySource === 'environment' ? 'from server environment' : assistant.key_hint}). Paste a new key to replace it.` : form.provider === 'nvidia' ? 'nvapi-…' : 'Paste the key'}
+            placeholder={assistant.has_key ? `${assistant.keySource === 'shared' ? `Using the other assistant's ${assistant.provider} key (${assistant.key_hint})` : assistant.keySource === 'environment' ? 'Using the server environment key' : `Saved (${assistant.key_hint})`}. Paste a key to use a different one.` : form.provider === 'nvidia' ? 'nvapi-…' : 'Paste the key'}
             helperText="Stored on the server only. It is never sent back to any browser." />
           <div className="flex flex-wrap items-center gap-2">
             {dirty && <Button size="sm" onClick={() => save()} loading={saving}><KeyRound className="h-4 w-4" /> Save{apiKey.trim() ? ' key' : ''}</Button>}

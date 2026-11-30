@@ -66,6 +66,9 @@ export async function PUT(request: Request) {
   if (Number.isFinite(body.daily_limit)) patch.daily_limit = Math.min(1000, Math.max(0, Math.round(body.daily_limit)))
   if (Number.isFinite(body.max_reply_tokens)) patch.max_reply_tokens = Math.min(4000, Math.max(100, Math.round(body.max_reply_tokens)))
   if (Number.isFinite(body.temperature)) patch.temperature = Math.min(1.5, Math.max(0, Number(body.temperature)))
+  if (typeof body.autopilot_enabled === 'boolean') patch.autopilot_enabled = body.autopilot_enabled
+  if (typeof body.autopilot_daily_insights === 'boolean') patch.autopilot_daily_insights = body.autopilot_daily_insights
+  if (Number.isFinite(body.autopilot_max_per_run)) patch.autopilot_max_per_run = Math.min(40, Math.max(1, Math.round(body.autopilot_max_per_run)))
 
   const admin = createAdminClient()
   const { data: updated, error } = await admin.from('ai_assistants').update(patch).eq('id', id).select('id')

@@ -48,6 +48,15 @@ export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }
     load()
   }, [load])
 
+  // Deep links from Chela's page: ?bank=<id>&tab=chela
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const linkedBank = params.get('bank')
+    const linkedTab = params.get('tab') as Tab | null
+    if (linkedBank) setBankId(linkedBank)
+    if (linkedTab && ['analytics', 'questions', 'chela', 'settings', 'papers'].includes(linkedTab)) setTab(linkedTab)
+  }, [])
+
   const bank = banks.find((b) => b.id === bankId) || null
 
   if (bank) {

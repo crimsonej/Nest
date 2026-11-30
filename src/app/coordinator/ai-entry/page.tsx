@@ -281,8 +281,8 @@ export default function AICoordinatorEntryPage() {
         <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Faculty Intelligence Engine</p>
-            <h1 className="mt-1 text-3xl font-bold text-text-primary">Crimson AI Entry Agent</h1>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">AI assistant</p>
+            <h1 className="mt-1 text-3xl font-bold text-text-primary">Crimson · Data entry</h1>
             <p className="text-xs text-text-muted mt-1">Ndejje University - Kampala Campus Data Management</p>
           </div>
           <div className="relative flex max-w-full items-center gap-2 rounded-full border border-primary/20 bg-surface px-4 py-2 text-xs font-semibold text-primary shadow-sm">

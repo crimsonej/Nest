@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { validateRegNumber } from '@/lib/local-data'
-import { getAssistantConfig } from '@/lib/ai/server'
+import { buildSystemPrompt, chatComplete, getAssistantConfig } from '@/lib/ai/server'
 
 export const runtime = 'edge'
 export const dynamic = 'force-dynamic'
@@ -209,7 +209,13 @@ export async function POST(request: Request) {
       let aiRows: any[] | null = null
 
       if (apiKey && model) {
-        const result = await requestProvider(provider as Provider, apiKey, model, prompt)
+        // Saved Crimson settings: use its own instructions and rules (AI Assistants page).
+        const result = useSaved
+          ? extractJson(await chatComplete(saved!, [
+              { role: 'system', content: buildSystemPrompt(saved!, 'Return only valid JSON in this shape: {"rows":[{"full_name":"","email":"","student_registration_number":"","gender":"male|female|other","course":"","faculty":"","university":""}]}. Never invent missing emails or registration numbers. Preserve invalid values so they can be rejected by validation.') },
+              { role: 'user', content: prompt },
+            ], { json: true, maxTokens: 4000, temperature: 0 }))
+          : await requestProvider(provider as Provider, apiKey, model, prompt)
         aiRows = Array.isArray(result?.rows) ? result.rows : []
       }
 
@@ -257,18 +263,9 @@ export async function POST(request: Request) {
         }
       }
 
-      if (parsedRows.length === 0 && prompt.length > 5) {
-        parsedRows.push({
-          full_name: 'Sample Imported Student',
-          student_registration_number: '26/2/299/D/2299',
-          email: 'sample.import@nest.edu',
-          gender: 'female',
-          course: 'BSc Computer Science',
-          faculty: 'Faculty of Computing',
-          university: 'Ndejje University',
-          isValidEmail: true,
-          isValidReg: true,
-        })
+      // Never invent a placeholder student: say nothing was found instead.
+      if (parsedRows.length === 0) {
+        return NextResponse.json({ error: 'No students were found in that text. Paste rows with at least a name and an email or registration number.' }, { status: 422 })
       }
 
       let existingEmails = new Set<string>()

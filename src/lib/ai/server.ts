@@ -20,7 +20,12 @@ export interface AssistantConfig {
   max_reply_tokens: number
   temperature: number
   apiKey: string | null
-  keySource: 'saved' | 'environment' | 'none'
+  keySource: 'saved' | 'shared' | 'environment' | 'none'
+  autopilot_enabled?: boolean
+  autopilot_max_per_run?: number
+  autopilot_daily_insights?: boolean
+  autopilot_last_run_at?: string | null
+  autopilot_last_result?: string | null
 }
 
 export interface ChatMessage {
@@ -42,22 +47,31 @@ export const DEFAULT_MODELS: Record<AiProvider, string> = {
   claude: 'claude-haiku-5-5',
 }
 
+/**
+ * Settings and key for an assistant. Key order: its own saved key, then the other
+ * assistant's saved key when both use the same AI service (one key works everywhere),
+ * then the server environment.
+ */
 export async function getAssistantConfig(id: AssistantId): Promise<AssistantConfig | null> {
   const admin = createAdminClient()
-  const [{ data: row }, { data: secret }] = await Promise.all([
-    admin.from('ai_assistants').select('*').eq('id', id).maybeSingle(),
-    admin.from('ai_assistant_secrets').select('api_key').eq('assistant_id', id).maybeSingle(),
+  const [{ data: rows }, { data: secrets }] = await Promise.all([
+    admin.from('ai_assistants').select('*'),
+    admin.from('ai_assistant_secrets').select('assistant_id, api_key'),
   ])
+  const row = (rows || []).find((r) => r.id === id)
   if (!row) return null
   const provider = row.provider as AiProvider
-  const saved = secret?.api_key?.trim() || null
+  const keyOf = (assistant: string) => (secrets || []).find((s) => s.assistant_id === assistant)?.api_key?.trim() || null
+  const saved = keyOf(id)
+  const other = (rows || []).find((r) => r.id !== id && r.provider === provider)
+  const shared = !saved && other ? keyOf(other.id) : null
   const env = ENV_KEYS[provider]?.trim() || null
   return {
     ...row,
     temperature: Number(row.temperature),
     provider,
-    apiKey: saved || env,
-    keySource: saved ? 'saved' : env ? 'environment' : 'none',
+    apiKey: saved || shared || env,
+    keySource: saved ? 'saved' : shared ? 'shared' : env ? 'environment' : 'none',
   } as AssistantConfig
 }
 

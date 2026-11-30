@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import Image from 'next/image'
-import { BookOpen, Building2, FileText, GraduationCap, LayoutDashboard, Layers3, LogOut, Menu, Settings, Shield, UserCheck, Users, X, Sparkles, CalendarRange, ClipboardList, ListChecks } from 'lucide-react'
+import { BookOpen, Building2, FileText, GraduationCap, LayoutDashboard, Layers3, LogOut, Menu, Settings, Shield, UserCheck, Users, X, Sparkles, CalendarRange, ClipboardList, ListChecks, SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
@@ -21,7 +21,8 @@ const navigation = [
   { name: 'Students', href: '/admin/students', icon: GraduationCap },
   { name: 'Groups', href: '/admin/groups', icon: Users },
   { name: 'Exam Prep', href: '/admin/exam-prep', icon: ListChecks },
-  { name: 'AI Assistants', href: '/admin/ai-assistants', icon: Sparkles },
+  { name: 'Chela · Study buddy', href: '/admin/chela', icon: Sparkles },
+  { name: 'AI Assistants', href: '/admin/ai-assistants', icon: SlidersHorizontal },
   { name: 'Semesters', href: '/admin/semesters', icon: CalendarRange },
   { name: 'Reports', href: '/admin/reports', icon: FileText },
   { name: 'Semester Report', href: '/admin/semester-report', icon: ClipboardList },

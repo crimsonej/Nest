@@ -26,12 +26,18 @@ interface ChelaChatProps {
   onOpenChange: (open: boolean) => void
   bankId?: string
   seed?: ChelaSeed | null
+  /** Render inside the page (coordinator workspace) instead of as a floating panel. */
+  inline?: boolean
+  /** 'staff' gives Chela the bank's results and talks to the coordinator. */
+  mode?: 'student' | 'staff'
 }
 
 const STARTERS = ['Which topic should I revise first?', 'Quiz me with 3 quick questions', 'Explain VLAN tagging simply', 'Give me tips for objective exams']
+const STAFF_STARTERS = ['How are students doing this week?', 'Which topics are weakest and why?', 'Which students need help?', 'Which questions might be badly worded?', 'Which topics need more questions?']
 
 /** Chela the study buddy: a floating chat panel. */
-export function ChelaChat({ open, onOpenChange, bankId, seed }: ChelaChatProps) {
+export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mode = 'student' }: ChelaChatProps) {
+  const staff = mode === 'staff'
   const supabase = useMemo(() => createClient(), [])
   const [name, setName] = useState('Chela')
   const [enabled, setEnabled] = useState<boolean | null>(null)
@@ -76,6 +82,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed }: ChelaChatProps) 
         body: JSON.stringify({
           messages: next,
           bank_id: bankId,
+          mode,
           review: review ? { prompt: review.prompt, options: review.options, correct: review.correct, chosen: review.chosen, topic_name: review.topic_name } : undefined,
         }),
       })
@@ -99,11 +106,11 @@ export function ChelaChat({ open, onOpenChange, bankId, seed }: ChelaChatProps) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed])
 
-  if (enabled === false) return null
+  if (enabled === false && !inline) return null
 
   return (
     <>
-      {!open && (
+      {!open && !inline && (
         <motion.button
           type="button"
           initial={{ scale: 0.8, opacity: 0 }}
@@ -120,39 +127,45 @@ export function ChelaChat({ open, onOpenChange, bankId, seed }: ChelaChatProps) 
       )}
 
       <AnimatePresence>
-        {open && (
+        {(open || inline) && (
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            className="fixed inset-x-3 bottom-3 z-[60] flex max-h-[min(640px,calc(100dvh-1.5rem))] flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[400px]"
+            className={inline
+              ? 'flex h-[min(620px,75dvh)] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-md'
+              : 'fixed inset-x-3 bottom-3 z-[60] flex max-h-[min(640px,calc(100dvh-1.5rem))] flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[400px]'}
             aria-label={`${name}, study buddy chat`}
           >
             <header className="flex items-center gap-3 bg-gradient-to-r from-primary to-secondary px-4 py-3 text-white">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20"><Sparkles className="h-5 w-5" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-black">{name}</p>
-                <p className="text-[11px] text-white/80">Your study buddy{remaining !== null ? ` · ${remaining} messages left today` : ''}</p>
+                <p className="text-[11px] text-white/80">{staff ? 'Ask about results, topics and students' : 'Your study buddy'}{remaining !== null ? ` · ${remaining} messages left today` : ''}</p>
               </div>
               {messages.length > 0 && (
                 <button type="button" onClick={() => setMessages([])} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Start a new chat" title="New chat">
                   <RotateCcw className="h-4 w-4" />
                 </button>
               )}
-              <button type="button" onClick={() => onOpenChange(false)} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Close chat">
-                <X className="h-5 w-5" />
-              </button>
+              {!inline && (
+                <button type="button" onClick={() => onOpenChange(false)} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Close chat">
+                  <X className="h-5 w-5" />
+                </button>
+              )}
             </header>
 
             <div ref={listRef} className="min-h-[240px] flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
               {messages.length === 0 && (
                 <div className="space-y-3">
                   <div className="rounded-2xl rounded-tl-md bg-surface-hover px-3.5 py-2.5 text-sm leading-relaxed">
-                    Hi! I&apos;m {name} 👋 I can explain topics, help you understand questions you got wrong, and suggest what to revise. What are we studying?
+                    {staff
+                      ? <>Hi! I&apos;m {name}. I can see this bank&apos;s results and questions. Ask me how students are doing, which topics or students need attention, or how to improve the questions.</>
+                      : <>Hi! I&apos;m {name} 👋 I can explain topics, help you understand questions you got wrong, and suggest what to revise. What are we studying?</>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {STARTERS.map((starter) => (
+                    {(staff ? STAFF_STARTERS : STARTERS).map((starter) => (
                       <button key={starter} type="button" onClick={() => send(starter)} className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10">
                         {starter}
                       </button>

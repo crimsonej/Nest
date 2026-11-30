@@ -50,7 +50,33 @@ export async function POST(request: Request) {
 
     // What Chela knows about this student's study in the current bank.
     const contextParts: string[] = []
-    if (typeof body.bank_id === 'string') {
+    const staffMode = body.mode === 'staff' && Boolean(isStaff)
+    if (staffMode) {
+      // Talking to a coordinator: Chela knows the bank's results and question supply.
+      contextParts.push('You are talking to a coordinator or lecturer, not a student. Help them understand how students are doing, which topics need attention, which students may need support, and how to improve the question bank. You may name students when the data shows it. Be concise and practical.')
+      if (typeof body.bank_id === 'string') {
+        const [{ data: bank }, { data: analytics }, { data: freshness }, { count: pending }] = await Promise.all([
+          supabase.from('exam_banks').select('title, pass_mark, max_questions').eq('id', body.bank_id).maybeSingle(),
+          supabase.rpc('exam_bank_analytics', { target_bank: body.bank_id }),
+          supabase.rpc('exam_bank_freshness', { target_bank: body.bank_id }),
+          supabase.from('exam_questions').select('id', { count: 'exact', head: true }).eq('bank_id', body.bank_id).eq('source', 'ai').eq('needs_review', true),
+        ])
+        if (bank) {
+          const a = analytics as any
+          const compact = {
+            bank: bank.title,
+            pass_mark: bank.pass_mark,
+            summary: a?.summary,
+            topics: (a?.topics || []).map((t: any) => ({ name: t.name, percent_correct: t.percent, answers: t.answered, questions: t.question_count })),
+            freshness: ((freshness as any[]) || []).map((f) => ({ topic: f.name, active_questions: f.active_questions, avg_seen_percent: f.avg_seen_percent, students_seen_nearly_all: f.students_seen_most })),
+            students: (a?.students || []).slice(0, 60).map((s: any) => ({ name: s.full_name, tests: s.attempts, wins: s.wins, losses: s.losses, average: s.average, best: s.best, topics: (s.topics || []).map((t: any) => `${t.name} ${t.percent}%`) })),
+            hardest_questions: (a?.hardest_questions || []).slice(0, 8).map((q: any) => ({ question: String(q.prompt).slice(0, 140), topic: q.topic, percent_correct: q.percent })),
+            suggestions_waiting_for_review: pending || 0,
+          }
+          contextParts.push(`Current data for this bank (use only this; say so if something is not in it):\n${JSON.stringify(compact)}`)
+        }
+      }
+    } else if (typeof body.bank_id === 'string') {
       const [{ data: bank }, { data: progress }] = await Promise.all([
         supabase.from('exam_banks').select('title').eq('id', body.bank_id).maybeSingle(),
         supabase.rpc('exam_my_progress', { target_bank: body.bank_id }),
