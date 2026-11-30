@@ -18,6 +18,7 @@ import { KIND_LABELS, OPTION_IDS, TRUE_FALSE_OPTIONS, errorMessage, optionLetter
 
 type Filter = 'all' | 'review' | 'off'
 const REVIEW_TOPIC = '__review__'
+const ALL_TOPICS = '__all__'
 
 export function BankQuestions({ bank }: { bank: ExamBank }) {
   const supabase = useMemo(() => createClient(), [])
@@ -25,7 +26,7 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
   const [topics, setTopics] = useState<ExamTopic[]>([])
   const [questions, setQuestions] = useState<ExamQuestion[]>([])
   const [loading, setLoading] = useState(true)
-  const [topicId, setTopicId] = useState<string>('')
+  const [topicId, setTopicId] = useState<string>(ALL_TOPICS)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [newTopic, setNewTopic] = useState('')
@@ -42,7 +43,7 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
     const topicList = (t.data as ExamTopic[]) || []
     setTopics(topicList)
     setQuestions((q.data as ExamQuestion[]) || [])
-    setTopicId((current) => current || topicList[0]?.id || '')
+    setTopicId((current) => (current === ALL_TOPICS || current === REVIEW_TOPIC || topicList.some((t) => t.id === current) ? current : ALL_TOPICS))
     setLoading(false)
   }, [bank.id, supabase, toast])
 
@@ -61,9 +62,16 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
     return map
   }, [questions])
   const reviewCount = questions.filter((q) => q.needs_review).length
+  const onCount = questions.filter((q) => q.is_active).length
 
-  const shown = questions.filter((q) => {
-    if (topicId === REVIEW_TOPIC) { if (!q.needs_review) return false } else if (q.topic_id !== topicId) return false
+  // In "All questions", list them in topic order so headings group them.
+  const topicOrder = new Map(topics.map((t, i) => [t.id, i]))
+  const ordered = topicId === ALL_TOPICS || topicId === REVIEW_TOPIC
+    ? [...questions].sort((a, b) => (topicOrder.get(a.topic_id) ?? 0) - (topicOrder.get(b.topic_id) ?? 0))
+    : questions
+
+  const shown = ordered.filter((q) => {
+    if (topicId === REVIEW_TOPIC) { if (!q.needs_review) return false } else if (topicId !== ALL_TOPICS && q.topic_id !== topicId) return false
     if (filter === 'review' && !q.needs_review) return false
     if (filter === 'off' && q.is_active) return false
     const term = search.trim().toLowerCase()
@@ -100,7 +108,7 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
     if (!window.confirm(`Delete the topic "${topic.name}"${n ? ` and its ${n} questions` : ''}? Students' results for it are removed too.`)) return
     const { error } = await supabase.from('exam_topics').delete().eq('id', topic.id)
     if (error) return toast.error(errorMessage(error, 'Could not delete the topic.'))
-    setTopicId('')
+    setTopicId(ALL_TOPICS)
     load()
   }
 
@@ -127,6 +135,15 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
         <div className="p-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-text-muted">Topics</h3>
           <ul className="mt-3 space-y-1">
+            <li>
+              <button type="button" onClick={() => setTopicId(ALL_TOPICS)}
+                className={cn('flex w-full items-start gap-2 rounded-xl border px-3 py-2 text-left', topicId === ALL_TOPICS ? 'border-primary/50 bg-primary/5' : 'border-transparent hover:bg-surface-hover')}>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-bold">All questions</span>
+                  <span className="block text-[11px] text-text-muted">{questions.length} total · {onCount} on · {topics.length} topics</span>
+                </span>
+              </button>
+            </li>
             {topics.map((topic, index) => {
               const c = counts[topic.id] || { total: 0, on: 0, review: 0 }
               const active = topic.id === topicId
@@ -179,10 +196,22 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
           </div>
         </div>
 
-        {currentTopic && (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setEditing({ topic_id: currentTopic.id, kind: 'single', is_active: true })}><Plus className="h-4 w-4" /> Add question</Button>
-            <Button size="sm" variant="outline" onClick={() => setAiOpen(true)}><Sparkles className="h-4 w-4" /> Draft with AI</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto text-sm text-text-secondary">
+            Showing <span className="font-bold text-text-primary">{shown.length}</span> of {questions.length} questions
+            {topicId === ALL_TOPICS ? ' in all topics' : topicId === REVIEW_TOPIC ? ' that need review' : currentTopic ? ` in ${currentTopic.name}` : ''}
+          </p>
+          <Button size="sm" onClick={() => setEditing({ topic_id: currentTopic?.id || topics[0]?.id, kind: 'single', is_active: true })} disabled={!topics.length}><Plus className="h-4 w-4" /> Add question</Button>
+          {currentTopic && <Button size="sm" variant="outline" onClick={() => setAiOpen(true)}><Sparkles className="h-4 w-4" /> Draft with AI</Button>}
+        </div>
+
+        {topicId === REVIEW_TOPIC && (
+          <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+            <p className="font-bold">What &ldquo;Needs review&rdquo; means</p>
+            <p className="mt-1 text-text-secondary">
+              These questions came from screenshots where the right answer wasn&apos;t shown (the student picked a wrong answer, or it was cut off), so the marked answer is a best guess.
+              Students already get them. Check the green answer: if it&apos;s right, press <span className="font-semibold">Answer is right</span>; if not, press <span className="font-semibold">Edit</span> and tick the correct option.
+            </p>
           </div>
         )}
 
@@ -196,6 +225,12 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
           <ol className="space-y-3">
             {shown.map((q, i) => (
               <li key={q.id}>
+                {(topicId === ALL_TOPICS || topicId === REVIEW_TOPIC) && (i === 0 || shown[i - 1].topic_id !== q.topic_id) && (
+                  <h4 className="mb-2 mt-4 flex items-baseline justify-between gap-2 border-b border-border pb-1.5 text-sm font-bold first:mt-0">
+                    <span>{topics.find((t) => t.id === q.topic_id)?.name || 'Topic'}</span>
+                    <span className="text-xs font-semibold text-text-muted">{shown.filter((x) => x.topic_id === q.topic_id).length} questions</span>
+                  </h4>
+                )}
                 <Card className={cn(!q.is_active && 'opacity-70')}>
                   <div className="p-4">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -204,7 +239,6 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
                       {!q.is_active && <Badge variant="danger">Off</Badge>}
                       {q.needs_review && <Badge variant="warning">Needs review</Badge>}
                       {q.source === 'ai' && <Badge variant="primary">AI</Badge>}
-                      {topicId === REVIEW_TOPIC && <span className="text-xs text-text-muted">· {topics.find((t) => t.id === q.topic_id)?.name}</span>}
                     </div>
                     <p className="mt-2 whitespace-pre-wrap text-sm font-semibold">{q.prompt}</p>
                     <ul className="mt-2 grid gap-1 sm:grid-cols-2">
@@ -215,7 +249,11 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
                         </li>
                       ))}
                     </ul>
-                    {q.review_note && q.needs_review && <p className="mt-2 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs text-text-secondary"><span className="font-semibold">Note:</span> {q.review_note}</p>}
+                    {q.needs_review && (
+                      <p className="mt-2 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs text-text-secondary">
+                        <span className="font-semibold">Why it needs checking:</span> {q.review_note || 'The marked answer has not been confirmed yet.'} If the green answer is right, press &ldquo;Answer is right&rdquo;.
+                      </p>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(q)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
                       {q.needs_review && (
