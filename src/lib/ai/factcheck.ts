@@ -82,7 +82,13 @@ export async function factCheckQuestion(config: Pick<AssistantConfig, 'apiKey' |
     } catch {
       parsed = {}
     }
-    const letters = Array.isArray(parsed.correct_letters) ? parsed.correct_letters.map((l) => String(l).trim().toUpperCase().charAt(0)) : []
+    let letters = Array.isArray(parsed.correct_letters) ? parsed.correct_letters.map((l) => String(l).trim().toUpperCase().charAt(0)) : []
+    // Sometimes Gemini answers in a sentence ("The correct answer is A.") instead of JSON.
+    if (!letters.length) {
+      const sentence = text.match(/correct answers?\s*(?:is|are)?\s*[:\-]?\s*\**\s*((?:[A-H]\b[\s,.*]*(?:and|&)?\s*)+)/i)
+      if (sentence) letters = (sentence[1].match(/\b[A-H]\b/g) || []).map((l) => l.toUpperCase())
+      if (!parsed.reason) parsed.reason = text.replace(/\s+/g, ' ').trim().slice(0, 400)
+    }
     const found = Array.from(new Set(letters.map((l) => q.options[l.charCodeAt(0) - 65]?.id).filter((id): id is string => Boolean(id))))
     const same = found.length === q.correct.length && found.every((id) => q.correct.includes(id))
     const confident = parsed.confident !== false && found.length > 0
