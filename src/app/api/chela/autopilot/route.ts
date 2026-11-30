@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { chatComplete, getAssistantConfig } from '@/lib/ai/server'
 import { generateSuggestions } from '@/lib/chela/generate'
+import { factCheckStored } from '@/lib/ai/factcheck-store'
 
 export const runtime = 'edge'
 export const dynamic = 'force-dynamic'
@@ -25,6 +26,7 @@ const MAX_INSIGHT_CALLS = 1
 const LOW_QUESTION_COUNT = 20
 const SEEN_THRESHOLD = 70
 const MAX_PENDING_PER_TOPIC = 15
+const MAX_FACT_CHECKS = 6
 
 type Admin = ReturnType<typeof createAdminClient>
 
@@ -75,6 +77,11 @@ export async function POST(request: Request) {
   let made = 0
   const notes: string[] = []
 
+  // The fact-checker (Gemini + Google Search) checks a few of the new suggestions each run.
+  const checker = await getAssistantConfig('factcheck').catch(() => null)
+  const canCheck = Boolean(checker?.enabled && checker.apiKey && checker.autopilot_enabled !== false)
+  let checksLeft = MAX_FACT_CHECKS
+
   const { data: banks } = await admin.from('exam_banks').select('id, title').order('created_at')
 
   for (const bank of banks || []) {
@@ -112,6 +119,16 @@ export async function POST(request: Request) {
             const why = topic.active_questions < LOW_QUESTION_COUNT ? `only ${topic.active_questions} questions` : `students had seen ${topic.avg_seen_percent}%`
             await log(admin, 'suggestions', `${result.questionCount} new suggestions for ${topic.name}`, `Because the topic had ${why}. ${material ? 'Written from your study materials.' : 'No materials for this topic yet, so written from general knowledge: check them carefully.'} Review them in the bank's Chela tab.`, bank.id, { topic_id: topic.topic_id, count: result.questionCount, material_id: material?.id || null })
             notes.push(`${result.questionCount} for ${topic.name}`)
+            if (canCheck && checksLeft > 0 && result.questionIds.length) {
+              const ids = result.questionIds.slice(0, Math.min(5, checksLeft))
+              checksLeft -= ids.length
+              const { results, errors } = await factCheckStored(admin, checker!, ids)
+              if (results.length) {
+                const tally = (v: string) => results.filter((r) => r.verdict === v).length
+                await log(admin, 'info', `Fact-checked ${results.length} of the new ${topic.name} suggestions`, `${tally('confirmed')} confirmed, ${tally('doubtful')} doubtful, ${tally('unverifiable')} could not be verified. Doubtful ones show the answer the sources point to.`, bank.id)
+              }
+              if (errors.length && !results.length) await log(admin, 'error', 'Fact-check could not run', errors[0], bank.id)
+            }
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Unknown error'

@@ -48,6 +48,11 @@ export interface ExamQuestion {
   review_note: string | null
   source: 'manual' | 'ai' | 'import'
   created_at: string
+  fact_status?: 'confirmed' | 'doubtful' | 'unverifiable' | null
+  fact_note?: string | null
+  fact_sources?: { title: string; url: string }[] | null
+  fact_suggested?: string[] | null
+  fact_checked_at?: string | null
 }
 
 /** A question as served while answering: no answer key. */
@@ -248,4 +253,21 @@ export function errorMessage(error: unknown, fallback = 'Something went wrong.')
     return left ? `You are on a cooldown. You can take your next test in ${left}.` : 'Your cooldown just ended. Try again.'
   }
   return maybe.message || fallback
+}
+
+// Messages written for students by Nest's own test functions. Anything else (database, network
+// or AI details) is replaced with a plain message so students never see technical errors.
+const STUDENT_SAFE = [
+  'Sign in to take a test.',
+  'You do not have access to this question bank.',
+  'Choose at least one topic.',
+  'There are no questions in the chosen topics yet.',
+  'Test not found.',
+  'This test has not been submitted yet.',
+]
+
+export function studentError(error: unknown, fallback = 'Something went wrong. Please try again in a moment.') {
+  const message = typeof error === 'string' ? error : (error as { message?: string } | null)?.message || ''
+  if (message.startsWith('COOLDOWN:')) return errorMessage(error, fallback)
+  return STUDENT_SAFE.includes(message.trim()) ? message.trim() : fallback
 }

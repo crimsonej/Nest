@@ -49,16 +49,16 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeed = useRef<number | null>(null)
 
+  // Only show Chela when she can actually answer (switched on and has a key).
   useEffect(() => {
-    supabase.from('ai_assistants').select('display_name, enabled').eq('id', 'chela').maybeSingle().then(({ data }) => {
-      if (data) {
-        setName(data.display_name || 'Chela')
-        setEnabled(data.enabled)
-      } else {
-        setEnabled(false)
-      }
-    })
-  }, [supabase])
+    fetch('/api/chela')
+      .then((r) => r.json())
+      .then((data) => {
+        setName(data.name || 'Chela')
+        setEnabled(Boolean(data.available))
+      })
+      .catch(() => setEnabled(false))
+  }, [])
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
@@ -91,7 +91,8 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
       setMessages((current) => [...current, { role: 'assistant', content: data.reply }])
       if (typeof data.remaining === 'number') setRemaining(data.remaining)
     } catch (error) {
-      setMessages((current) => [...current, { role: 'assistant', content: error instanceof Error ? error.message : 'Something went wrong.', error: true }])
+      const fallback = `${name} is taking a short break. Please try again in a few minutes.`
+      setMessages((current) => [...current, { role: 'assistant', content: staff && error instanceof Error ? error.message : (error instanceof Error && !/fetch|network|json|token|undefined/i.test(error.message) ? error.message : fallback), error: true }])
     } finally {
       setLoading(false)
     }

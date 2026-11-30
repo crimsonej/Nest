@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
  * POST -> { action: 'test', id } sends a tiny request with the saved settings
  */
 
-const IDS: AssistantId[] = ['chela', 'crimson']
+const IDS: AssistantId[] = ['chela', 'crimson', 'factcheck']
 const PROVIDERS: AiProvider[] = ['nvidia', 'gemini', 'openrouter', 'claude']
 
 async function requireCoordinator() {
@@ -58,7 +58,7 @@ export async function PUT(request: Request) {
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: auth.user.id }
   if (typeof body.enabled === 'boolean') patch.enabled = body.enabled
-  if (PROVIDERS.includes(body.provider)) patch.provider = body.provider
+  if (PROVIDERS.includes(body.provider)) patch.provider = id === 'factcheck' ? 'gemini' : body.provider
   if (typeof body.model === 'string' && body.model.trim()) patch.model = body.model.trim().slice(0, 200)
   for (const field of ['instructions', 'allowed', 'forbidden'] as const) {
     if (typeof body[field] === 'string') patch[field] = body[field].slice(0, 6000)

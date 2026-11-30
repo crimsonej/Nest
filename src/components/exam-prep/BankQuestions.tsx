@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, Eye, EyeOff, ImagePlus, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { SearchCheck, AlertTriangle, ArrowDown, ArrowUp, Check, Eye, EyeOff, ImagePlus, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
@@ -14,6 +14,7 @@ import { Textarea } from '../ui/Textarea'
 import { Modal } from '../ui/Modal'
 import { EmptyState } from '../ui/EmptyState'
 import { cn } from '@/lib/utils'
+import { FactCheckProgress, FactCheckResult, useFactCheck } from './FactCheck'
 import { KIND_LABELS, OPTION_IDS, TRUE_FALSE_OPTIONS, errorMessage, optionLetter, type ExamBank, type ExamQuestion, type ExamTopic, type QuestionKind } from '@/lib/exam-prep'
 
 type Filter = 'all' | 'review' | 'off'
@@ -32,6 +33,7 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
   const [newTopic, setNewTopic] = useState('')
   const [editing, setEditing] = useState<Partial<ExamQuestion> | null>(null)
   const [pendingSuggestions, setPendingSuggestions] = useState(0)
+  const [checkingId, setCheckingId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -53,6 +55,8 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
   useEffect(() => {
     load()
   }, [load])
+
+  const factCheck = useFactCheck(load)
 
   const counts = useMemo(() => {
     const map: Record<string, { total: number; on: number; review: number }> = {}
@@ -218,6 +222,14 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
             {topicId === ALL_TOPICS ? ' in all topics' : topicId === REVIEW_TOPIC ? ' that need review' : currentTopic ? ` in ${currentTopic.name}` : ''}
           </p>
           <Button size="sm" onClick={() => setEditing({ topic_id: currentTopic?.id || topics[0]?.id, kind: 'single', is_active: true })} disabled={!topics.length}><Plus className="h-4 w-4" /> Add question</Button>
+          <Button size="sm" variant="outline" disabled={!shown.length || factCheck.running}
+            onClick={() => {
+              const ids = shown.map((q) => q.id)
+              if (ids.length > 15 && !window.confirm(`Fact-check ${ids.length} questions with Gemini and Google Search? This uses part of your Gemini allowance.`)) return
+              factCheck.run(ids)
+            }}>
+            <SearchCheck className="h-4 w-4" /> Fact-check {shown.length > 1 ? `these ${shown.length}` : 'this'}
+          </Button>
           {onOpenChela && <Button size="sm" variant="outline" onClick={onOpenChela}><Sparkles className="h-4 w-4" /> Create with Chela</Button>}
         </div>
 
@@ -228,6 +240,8 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
             <span className="text-xs font-bold text-primary">Review →</span>
           </button>
         )}
+
+        <FactCheckProgress progress={factCheck.progress} />
 
         {topicId === REVIEW_TOPIC && (
           <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
@@ -273,6 +287,8 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
                         </li>
                       ))}
                     </ul>
+                    <FactCheckResult question={q} busy={checkingId === q.id}
+                      onUseSuggested={(ids) => patchQuestion(q, { correct: ids, needs_review: false, review_note: null, fact_status: 'confirmed', fact_suggested: null }, 'Answer updated to match the sources')} />
                     {q.needs_review && (
                       <p className="mt-2 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs text-text-secondary">
                         <span className="font-semibold">Why it needs checking:</span> {q.review_note || 'The marked answer has not been confirmed yet.'} If the green answer is right, press &ldquo;Answer is right&rdquo;.
@@ -280,6 +296,10 @@ export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChe
                     )}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(q)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                      <Button size="sm" variant="ghost" disabled={factCheck.running} loading={checkingId === q.id}
+                        onClick={async () => { setCheckingId(q.id); await factCheck.run([q.id]); setCheckingId(null) }}>
+                        <SearchCheck className="h-3.5 w-3.5" /> Fact-check
+                      </Button>
                       {q.needs_review && (
                         <Button size="sm" variant="success" onClick={() => patchQuestion(q, { needs_review: false, review_note: null, is_active: true }, 'Approved and switched on')}>
                           <Check className="h-3.5 w-3.5" /> Answer is right

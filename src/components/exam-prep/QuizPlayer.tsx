@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { useToast } from '@/hooks/useToast'
-import { errorMessage, formatDuration, optionLetter, questionHint, type AttemptReview, type StartedAttempt } from '@/lib/exam-prep'
+import { errorMessage, studentError, formatDuration, optionLetter, questionHint, type AttemptReview, type StartedAttempt } from '@/lib/exam-prep'
 
 interface QuizPlayerProps {
   attempt: StartedAttempt
@@ -70,7 +70,7 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
     if (error || !data) {
       submittedRef.current = false
       setSubmitting(false)
-      toast.error(errorMessage(error, 'Could not submit. Check your connection and try again.'))
+      toast.error(studentError(error, 'Could not submit. Check your connection and try again.'))
       return
     }
     onFinished(data as AttemptReview)

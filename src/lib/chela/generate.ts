@@ -55,12 +55,12 @@ import { OPTION_IDS, TRUE_FALSE_OPTIONS, type QuestionKind } from '@/lib/exam-pr
 
 export const CHUNK_CHARS = 7000
 
-const SYSTEM_PROMPT = `You write objective exam questions in the style of vendor certification practice exams (Huawei HCIA, Cisco CCNA).
+export const SYSTEM_PROMPT = `You write objective exam questions in the style of vendor certification practice exams (Huawei HCIA, Cisco CCNA).
 Return only valid JSON in exactly this shape:
 {"questions":[{"type":"single|multiple|true_false","topic":"<one of the given topic names>","question":"...","options":["...","..."],"answer":[0],"explanation":"...","source":"..."}]}
 Rules:
 - Base every question ONLY on the study material given. Do not use facts that are not in it.
-- "source" is a short exact quote (one or two sentences) copied from the material that proves the answer.
+- "source" is a short exact quote (one or two sentences) copied from the material that proves the answer. When no material is given, "source" is one sentence stating the standard fact that proves the answer (no quote needed); do not deliberate about this rule.
 - "answer" holds zero-based indexes into "options".
 - single: 4 options, exactly 1 correct.
 - multiple: 4 to 6 options, 2 or 3 correct; end the question with "Select all that apply."
@@ -110,7 +110,7 @@ interface Clean {
   source: string | null
 }
 
-function cleanQuestions(raw: unknown, allowedKinds: QuestionKind[]): Clean[] {
+export function cleanQuestions(raw: unknown, allowedKinds: QuestionKind[]): Clean[] {
   if (!Array.isArray(raw)) return []
   const result: Clean[] = []
   for (const item of raw) {
@@ -164,6 +164,7 @@ export interface GenerateResult {
   skippedDuplicates: number
   chunkIndex: number
   chunksTotal: number
+  questionIds: string[]
 }
 
 /** `db` decides permissions: the user's session (button) or the service role (autopilot). */
@@ -204,22 +205,24 @@ export async function generateSuggestions(db: SupabaseClient, config: AssistantC
   const prompt = [
     `Question bank: ${bank?.title || ''}`,
     `Topic names (use exactly): ${allowedTopics.map((t) => `"${t.name}"`).join(', ')}`,
-    `Write ${opts.count} questions (${opts.difficulty === 'mixed' ? 'a mix of easy, medium and hard' : opts.difficulty}). Allowed types: ${allowedKinds.join(', ')}. Mix the types.`,
+    `Write ${Math.min(opts.count, 6)} questions (${opts.difficulty === 'mixed' ? 'a mix of easy, medium and hard' : opts.difficulty}). Allowed types: ${allowedKinds.join(', ')}. Mix the types.`,
     text ? `Study material (${materialTitle}${chunksTotal > 1 ? `, part ${chunkIndex + 1} of ${chunksTotal}` : ''}):\n"""\n${text}\n"""` : 'No material was given: write questions on the topic using well-established facts only.',
     examples.length ? `Existing questions (do not repeat):\n${examples.join('\n')}` : '',
   ].filter(Boolean).join('\n\n')
 
+  // Reasoning models think before answering (it makes their answers more accurate), so leave
+  // plenty of room; ask for at most 6 questions per call to stay well under the 100 s limit.
   const ask = (userPrompt: string, maxTokens: number) =>
     chatComplete(config, [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt }], {
-      json: true, maxTokens, temperature: 0.4, timeoutMs: 90000,
+      json: true, maxTokens, temperature: 0.4, timeoutMs: 85000,
     })
 
-  let reply = await ask(prompt, 4000)
+  let reply = await ask(prompt, 12000)
   let found = readQuestions(reply)
   if (!found.length) {
     // One stricter retry with fewer questions: some models wrap or cut off long JSON.
     const fewer = Math.max(3, Math.min(opts.count, 5))
-    reply = await ask(`${prompt.replace(`Write ${opts.count} questions`, `Write ${fewer} questions`)}\n\nReply with the JSON object only: no explanations, no markdown, no thinking.`, 3000)
+    reply = await ask(`${prompt.replace(/Write \d+ questions/, `Write ${fewer} questions`)}\n\nReply with the JSON object only: no explanations and no markdown.`, 12000)
     found = readQuestions(reply)
   }
   if (!found.length) {
@@ -238,9 +241,10 @@ export async function generateSuggestions(db: SupabaseClient, config: AssistantC
     accepted.push(q)
   }
 
+  let questionIds: string[] = []
   if (accepted.length) {
     const byName = new Map(topicList.map((t) => [t.name.toLowerCase(), t.id]))
-    const { error } = await db.from('exam_questions').insert(
+    const { data: inserted, error } = await db.from('exam_questions').insert(
       accepted.map((q) => ({
         bank_id: opts.bankId,
         topic_id: fixedTopic?.id || byName.get(q.topicName.toLowerCase()) || allowedTopics[0].id,
@@ -256,13 +260,14 @@ export async function generateSuggestions(db: SupabaseClient, config: AssistantC
         source_quote: q.source,
         review_note: `Chela suggestion from ${materialTitle}${chunksTotal > 1 ? ` (part ${chunkIndex + 1} of ${chunksTotal})` : ''}`,
       }))
-    )
+    ).select('id')
     if (error) throw new Error(error.message)
+    questionIds = (inserted || []).map((row: { id: string }) => row.id)
     if (opts.materialId) {
       const { data: m } = await db.from('exam_materials').select('questions_generated').eq('id', opts.materialId).single()
       await db.from('exam_materials').update({ questions_generated: (m?.questions_generated || 0) + accepted.length, last_generated_at: new Date().toISOString() }).eq('id', opts.materialId)
     }
   }
 
-  return { questionCount: accepted.length, skippedDuplicates: skipped, chunkIndex, chunksTotal }
+  return { questionCount: accepted.length, skippedDuplicates: skipped, chunkIndex, chunksTotal, questionIds }
 }

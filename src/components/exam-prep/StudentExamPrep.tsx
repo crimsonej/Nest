@@ -16,7 +16,7 @@ import { ChelaChat, type ChelaSeed } from './ChelaChat'
 import { useQuizSession } from './useQuizSession'
 import {
   MAX_TEST_QUESTIONS,
-  errorMessage,
+  errorMessage, studentError,
   formatDuration,
   formatMinutesLeft,
   masteryLabel,
@@ -57,7 +57,7 @@ export function StudentExamPrep() {
       .eq('is_published', true)
       .order('title')
       .then(({ data, error }) => {
-        if (error) toast.error(errorMessage(error, 'Could not load question banks.'))
+        if (error) toast.error(studentError(error, 'Could not load the question banks. Please refresh the page.'))
         const list = (data as ExamBank[]) || []
         setBanks(list)
         setBankId((current) => current || list[0]?.id || '')
@@ -69,7 +69,7 @@ export function StudentExamPrep() {
     if (!bankId) return
     setLoading(true)
     const { data, error } = await supabase.rpc('exam_my_progress', { target_bank: bankId })
-    if (error) toast.error(errorMessage(error, 'Could not load your progress.'))
+    if (error) toast.error(studentError(error, 'Could not load your progress. Please refresh the page.'))
     setProgress((data as MyProgress) || null)
     setLoading(false)
   }, [bankId, supabase, toast])

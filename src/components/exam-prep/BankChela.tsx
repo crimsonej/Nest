@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, CheckCheck, FileText, Loader2, Pencil, Plus, Quote, RefreshCw, Sparkles, Square, Trash2, Upload, X } from 'lucide-react'
+import { SearchCheck, Check, CheckCheck, FileText, Loader2, Pencil, Plus, Quote, RefreshCw, Sparkles, Square, Trash2, Upload, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
 import { Card } from '../ui/Card'
@@ -15,6 +15,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { extractText, SUPPORTED_MATERIAL_TYPES } from '@/lib/extract-text'
 import { QuestionEditor } from './BankQuestions'
+import { FactCheckProgress, FactCheckResult, useFactCheck } from './FactCheck'
 import { KIND_LABELS, errorMessage, optionLetter, type ExamBank, type ExamQuestion, type ExamTopic } from '@/lib/exam-prep'
 
 interface Material {
@@ -383,6 +384,7 @@ function SuggestionQueue({ bank, topics, materials, suggestions, loading, onChan
   const [materialFilter, setMaterialFilter] = useState('all')
   const [editing, setEditing] = useState<Suggestion | null>(null)
   const [busy, setBusy] = useState(false)
+  const factCheck = useFactCheck(onChanged)
 
   const shown = suggestions.filter((s) => (topicFilter === 'all' || s.topic_id === topicFilter) && (materialFilter === 'all' || (s.material_id || 'none') === materialFilter))
   const allShownSelected = shown.length > 0 && shown.every((s) => selected.has(s.id))
@@ -418,6 +420,13 @@ function SuggestionQueue({ bank, topics, materials, suggestions, loading, onChan
     setSelected(new Set())
   }
 
+  async function fixAnswer(s: Suggestion, ids: string[]) {
+    const { error } = await supabase.from('exam_questions').update({ correct: ids, fact_status: 'confirmed', fact_suggested: null }).eq('id', s.id)
+    if (error) return toast.error(errorMessage(error, 'Could not change the answer.'))
+    setSuggestions((list) => list.map((x) => (x.id === s.id ? { ...x, correct: ids, fact_status: 'confirmed', fact_suggested: null } : x)))
+    toast.success('Answer changed. Approve it when you are happy.')
+  }
+
   async function moveTopic(s: Suggestion, topicId: string) {
     const { error } = await supabase.from('exam_questions').update({ topic_id: topicId }).eq('id', s.id)
     if (error) return toast.error(errorMessage(error, 'Could not move it.'))
@@ -444,10 +453,16 @@ function SuggestionQueue({ bank, topics, materials, suggestions, loading, onChan
               </Button>
               <Button size="sm" variant="success" disabled={!selected.size || busy} onClick={() => approve(Array.from(selected))}><Check className="h-4 w-4" /> Approve {selected.size || ''}</Button>
               <Button size="sm" variant="outline" disabled={!selected.size || busy} onClick={() => reject(Array.from(selected))}><X className="h-4 w-4" /> Reject {selected.size || ''}</Button>
+              <Button size="sm" variant="outline" disabled={factCheck.running || (!selected.size && !shown.length)}
+                onClick={() => factCheck.run(selected.size ? Array.from(selected) : shown.filter((x) => !x.fact_status).map((x) => x.id))}>
+                <SearchCheck className="h-4 w-4" /> Fact-check {selected.size ? selected.size : 'unchecked'}
+              </Button>
             </div>
           </div>
         )}
       </div>
+
+      <div className="px-4 pt-3 sm:px-5"><FactCheckProgress progress={factCheck.progress} /></div>
 
       {loading && !suggestions.length ? (
         <div className="space-y-2 p-4">{[0, 1].map((k) => <div key={k} className="h-28 animate-pulse rounded-xl bg-surface-hover" />)}</div>
@@ -481,9 +496,11 @@ function SuggestionQueue({ bank, topics, materials, suggestions, loading, onChan
                   </blockquote>
                 )}
                 {s.explanation && <p className="mt-2 text-xs text-text-secondary"><span className="font-semibold text-text-primary">Why: </span>{s.explanation}</p>}
+                <FactCheckResult question={s} busy={busy} onUseSuggested={(ids) => fixAnswer(s, ids)} />
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" variant="success" onClick={() => approve([s.id])} disabled={busy}><Check className="h-3.5 w-3.5" /> Approve</Button>
                   <Button size="sm" variant="outline" onClick={() => setEditing(s)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                  <Button size="sm" variant="ghost" disabled={factCheck.running} onClick={() => factCheck.run([s.id])}><SearchCheck className="h-3.5 w-3.5" /> Fact-check</Button>
                   <Button size="sm" variant="ghost" onClick={() => reject([s.id])} disabled={busy}><X className="h-3.5 w-3.5" /> Reject</Button>
                 </div>
               </div>

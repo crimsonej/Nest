@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
 import { QuizPlayer } from './QuizPlayer'
 import { QuizReview } from './QuizReview'
-import { errorMessage, type AttemptReview, type ReviewQuestion, type StartedAttempt } from '@/lib/exam-prep'
+import { errorMessage, studentError, type AttemptReview, type ReviewQuestion, type StartedAttempt } from '@/lib/exam-prep'
 
 /**
  * Runs a test from start to results. Returns `start`, `showReview` and the element to render.
@@ -29,7 +29,7 @@ export function useQuizSession(options: { onDone?: () => void; onAskChela?: (que
       })
       setStarting(false)
       if (error || !data) {
-        toast.error(errorMessage(error, 'Could not start the test.'))
+        toast.error(studentError(error, 'Could not start the test. Please try again in a moment.'))
         onDone?.()
         return false
       }
@@ -44,7 +44,7 @@ export function useQuizSession(options: { onDone?: () => void; onAskChela?: (que
     async (attemptId: string) => {
       const { data, error } = await supabase.rpc('get_exam_attempt_review', { target_attempt: attemptId })
       if (error || !data) {
-        toast.error(errorMessage(error, 'Could not open that test.'))
+        toast.error(studentError(error, 'Could not open that test. Please try again.'))
         return
       }
       setReview(data as AttemptReview)

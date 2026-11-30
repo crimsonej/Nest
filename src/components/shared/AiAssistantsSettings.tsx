@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, CheckCircle2, ExternalLink, KeyRound, Sparkles, Zap } from 'lucide-react'
+import { Bot, CheckCircle2, ExternalLink, KeyRound, SearchCheck, Sparkles, Zap } from 'lucide-react'
 import { useToast } from '@/hooks/useToast'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { ChelaUsageReport } from './ChelaUsageReport'
 
 interface Assistant {
-  id: 'chela' | 'crimson'
+  id: 'chela' | 'crimson' | 'factcheck'
   display_name: string
   enabled: boolean
   provider: 'nvidia' | 'gemini' | 'openrouter' | 'claude'
@@ -51,6 +51,7 @@ const RECOMMENDED: Record<string, string> = {
 const ABOUT: Record<Assistant['id'], { role: string; icon: typeof Sparkles }> = {
   chela: { role: 'Study buddy for students in Exam Prep. Also turns past papers and notes into suggested questions for staff to review.', icon: Sparkles },
   crimson: { role: 'Data-entry assistant on the AI Entry page: turns pasted student lists into rows.', icon: Bot },
+  factcheck: { role: 'Checks question answers against web sources with Google Search (Gemini only). Used by the Fact-check buttons and by Chela\u2019s autopilot.', icon: SearchCheck },
 }
 
 export function AiAssistantsSettings() {
@@ -216,7 +217,7 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
             set('provider', provider)
             if (provider === 'nvidia' && !form.model.includes('/')) set('model', 'nvidia/nemotron-3.5-lightning-30b-a3b')
             if (provider === 'gemini' && form.model.includes('/')) set('model', 'gemini-2.5-flash')
-          }} options={PROVIDERS} />
+          }} options={assistant.id === 'factcheck' ? PROVIDERS.filter((p) => p.value === 'gemini') : PROVIDERS} />
           {liveModels && modelsFor?.provider === form.provider && liveModels.length > 0 && (
             <Select
               label={`Model (${liveModels.length} available with ${modelsFor.source === 'pasted' ? 'the pasted' : 'your saved'} key)`}

@@ -10,7 +10,7 @@ import { Select } from '../ui/Select'
 import { Modal } from '../ui/Modal'
 import { EmptyState } from '../ui/EmptyState'
 import { useToast } from '@/hooks/useToast'
-import { errorMessage, formatFileSize, type PastPaper, type UnitOption } from '@/lib/exam-prep'
+import { errorMessage, studentError, formatFileSize, type PastPaper, type UnitOption } from '@/lib/exam-prep'
 import { formatDate } from '@/lib/utils'
 
 interface PastPapersProps {
@@ -46,7 +46,7 @@ export function PastPapers({ units, canUpload }: PastPapersProps) {
       .in('course_unit_id', unitIds)
       .order('year', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
-    if (error) toast.error(errorMessage(error, 'Could not load past papers.'))
+    if (error) toast.error(canUpload ? errorMessage(error, 'Could not load past papers.') : 'Could not load past papers. Please refresh the page.')
     setPapers((data as PastPaper[]) || [])
     setLoading(false)
   }, [supabase, toast, unitIds])
@@ -68,7 +68,7 @@ export function PastPapers({ units, canUpload }: PastPapersProps) {
     setBusyId(paper.id)
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(paper.file_path, 60 * 10)
     setBusyId(null)
-    if (error || !data?.signedUrl) return toast.error(errorMessage(error, 'Could not open that file.'))
+    if (error || !data?.signedUrl) return toast.error(canUpload ? errorMessage(error, 'Could not open that file.') : 'Could not open that file. Please try again.')
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
   }
 

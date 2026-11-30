@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { buildSystemPrompt, chatComplete, getAssistantConfig, recordUsage, usageToday, type ChatMessage } from '@/lib/ai/server'
 
 export const runtime = 'edge'
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic'
 const MAX_MESSAGE = 1500
 const MAX_HISTORY = 10
 const DECLINE_TAG = '[[DECLINED]]'
+const STUDENT_BREAK_MESSAGE = 'Chela is taking a short break. Please try again in a few minutes.'
 
 interface ReviewContext {
   prompt: string
@@ -24,16 +26,19 @@ interface ReviewContext {
 }
 
 export async function POST(request: Request) {
+  let staffCaller = false
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Sign in to chat with Chela.' }, { status: 401 })
 
     const config = await getAssistantConfig('chela')
-    if (!config || !config.enabled) return NextResponse.json({ error: 'Chela is switched off right now.' }, { status: 503 })
-    if (!config.apiKey) return NextResponse.json({ error: 'Chela has not been set up yet. Ask your coordinator.' }, { status: 503 })
+    if (!config || !config.enabled || !config.apiKey) {
+      return NextResponse.json({ error: STUDENT_BREAK_MESSAGE, unavailable: true }, { status: 503 })
+    }
 
     const { data: isStaff } = await supabase.rpc('is_staff_user')
+    staffCaller = Boolean(isStaff)
     const used = await usageToday('chela', user.id)
     if (!isStaff && used >= config.daily_limit) {
       await recordUsage('chela', user.id, 'limit')
@@ -130,6 +135,23 @@ export async function POST(request: Request) {
       remaining: isStaff ? null : Math.max(0, config.daily_limit - used - 1),
     })
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Chela could not answer right now.' }, { status: 502 })
+    const detail = error instanceof Error ? error.message : 'Unknown error'
+    // Students never see AI or server errors; coordinators get the detail in Chela's activity feed.
+    if (!staffCaller) {
+      try {
+        await createAdminClient().from('chela_activity').insert({ kind: 'error', title: 'Chela could not answer a student', body: detail.slice(0, 500) })
+      } catch { /* logging must not break the reply */ }
+      return NextResponse.json({ error: STUDENT_BREAK_MESSAGE }, { status: 503 })
+    }
+    return NextResponse.json({ error: detail }, { status: 502 })
   }
+}
+
+/** Whether Chela can chat right now (on and has a key). Students only see her when she can. */
+export async function GET() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ available: false })
+  const config = await getAssistantConfig('chela').catch(() => null)
+  return NextResponse.json({ available: Boolean(config?.enabled && config.apiKey), name: config?.display_name || 'Chela' })
 }
