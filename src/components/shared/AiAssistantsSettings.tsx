@@ -109,28 +109,47 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
   const Icon = about.icon
 
   const [liveModels, setLiveModels] = useState<string[] | null>(null)
+  const [modelsFor, setModelsFor] = useState<{ provider: string; source: 'pasted' | 'saved' } | null>(null)
   const [loadingModels, setLoadingModels] = useState(false)
 
   useEffect(() => setForm(assistant), [assistant])
 
-  const loadModels = useCallback(async () => {
+  /** Lists the provider's current models using the pasted key, or the saved key when none is pasted. */
+  const loadModels = useCallback(async (provider: string, pastedKey: string) => {
     setLoadingModels(true)
-    const res = await fetch('/api/ai-assistants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'models', id: assistant.id }) })
+    const res = await fetch('/api/ai-assistants', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'models', id: assistant.id, provider, ...(pastedKey ? { api_key: pastedKey } : {}) }),
+    })
     const data = await res.json().catch(() => ({}))
     setLoadingModels(false)
     if (!res.ok) {
       setLiveModels(null)
+      setModelsFor(null)
       setTestResult({ ok: false, text: data.error || 'Could not load the model list.' })
       return
     }
-    setLiveModels(data.models || [])
+    const models: string[] = data.models || []
+    setLiveModels(models)
+    setModelsFor({ provider, source: data.source })
+    setTestResult(pastedKey ? { ok: true, text: `Key works: ${models.length} models available. Pick one, then press Save key.` } : null)
+    // Keep the chosen model if the provider still offers it; otherwise pick a recommended one.
+    setForm((f) => (models.includes(f.model) ? f : { ...f, model: models.find((m) => RECOMMENDED[m]) || models[0] || f.model }))
   }, [assistant.id])
 
-  // The list belongs to the saved provider and key.
+  // Reload when a key is pasted (after a short pause) or the AI service changes.
   useEffect(() => {
-    if (assistant.has_key) loadModels()
-    else setLiveModels(null)
-  }, [assistant.has_key, assistant.provider, loadModels])
+    const pasted = apiKey.trim()
+    const canUseSaved = assistant.has_key && form.provider === assistant.provider
+    if (pasted.length < 20 && !canUseSaved) {
+      setLiveModels(null)
+      setModelsFor(null)
+      return
+    }
+    const timer = window.setTimeout(() => loadModels(form.provider, pasted.length >= 20 ? pasted : ''), pasted ? 700 : 0)
+    return () => window.clearTimeout(timer)
+  }, [apiKey, form.provider, assistant.has_key, assistant.provider, loadModels])
   const set = <K extends keyof Assistant>(key: K, value: Assistant[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   async function save(extra: Record<string, unknown> = {}) {
@@ -198,9 +217,9 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
             if (provider === 'nvidia' && !form.model.includes('/')) set('model', 'nvidia/nemotron-3.5-lightning-30b-a3b')
             if (provider === 'gemini' && form.model.includes('/')) set('model', 'gemini-2.5-flash')
           }} options={PROVIDERS} />
-          {liveModels && form.provider === assistant.provider && liveModels.length > 0 && (
+          {liveModels && modelsFor?.provider === form.provider && liveModels.length > 0 && (
             <Select
-              label={`Model (${liveModels.length} available on ${assistant.provider} now)`}
+              label={`Model (${liveModels.length} available with ${modelsFor.source === 'pasted' ? 'the pasted' : 'your saved'} key)`}
               value={liveModels.includes(form.model) ? form.model : ''}
               placeholder="Choose a model"
               onChange={(v) => v && set('model', v)}
@@ -212,14 +231,14 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
             />
           )}
           <Input label="Model ID" value={form.model} onChange={(e) => set('model', e.target.value)}
-            helperText={assistant.has_key ? 'Pick from the list above or type an ID.' : 'Save a key first to see the models this provider offers now.'} />
-          {liveModels && form.provider === assistant.provider && form.model && !liveModels.includes(form.model) && (
+            helperText={liveModels ? 'Pick from the list above or type an ID.' : 'Paste a key below and the models it can use appear here.'} />
+          {liveModels && modelsFor?.provider === form.provider && form.model && !liveModels.includes(form.model) && (
             <p className="rounded-xl bg-warning/10 px-3 py-2 text-xs font-semibold text-warning" role="alert">
-              {assistant.provider} does not offer &ldquo;{form.model}&rdquo; any more. Pick a model from the list above, then save.
+              {form.provider} does not offer &ldquo;{form.model}&rdquo; with this key. Pick a model from the list above, then save.
             </p>
           )}
-          {assistant.has_key && (
-            <button type="button" onClick={loadModels} className="w-fit text-xs font-semibold text-primary hover:underline" disabled={loadingModels}>
+          {(apiKey.trim().length >= 20 || (assistant.has_key && form.provider === assistant.provider)) && (
+            <button type="button" onClick={() => loadModels(form.provider, apiKey.trim().length >= 20 ? apiKey.trim() : '')} className="w-fit text-xs font-semibold text-primary hover:underline" disabled={loadingModels}>
               {loadingModels ? 'Loading models…' : 'Refresh model list'}
             </button>
           )}

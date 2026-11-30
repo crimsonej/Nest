@@ -93,16 +93,24 @@ export async function POST(request: Request) {
 
   const config = await getAssistantConfig(body.id)
   if (!config) return NextResponse.json({ error: 'Assistant not found.' }, { status: 404 })
-  if (!config.apiKey) return NextResponse.json({ error: `No ${config.provider} API key is saved yet.` }, { status: 400 })
 
   if (body.action === 'models') {
+    // A key pasted on the page (not saved yet) wins over the saved one, for the provider chosen on the page.
+    const provider: AiProvider = PROVIDERS.includes(body.provider) ? body.provider : config.provider
+    const pastedKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
+    const key = pastedKey || (provider === config.provider ? config.apiKey : null)
+    if (!key) return NextResponse.json({ error: `Paste a ${provider} API key to see its models.` }, { status: 400 })
     try {
-      const models = await listModels(config.provider, config.apiKey)
-      return NextResponse.json({ provider: config.provider, models })
+      const models = await listModels(provider, key)
+      if (!models.length) return NextResponse.json({ error: `That ${provider} key works but offers no chat models.` }, { status: 502 })
+      return NextResponse.json({ provider, models, source: pastedKey ? 'pasted' : 'saved' })
     } catch (error) {
-      return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load models.' }, { status: 502 })
+      const message = error instanceof Error ? error.message : 'Could not load models.'
+      return NextResponse.json({ error: /401|403|unauthor|invalid|forbidden/i.test(message) ? `The ${provider} key was rejected. Check that you copied all of it.` : message }, { status: 502 })
     }
   }
+
+  if (!config.apiKey) return NextResponse.json({ error: `No ${config.provider} API key is saved yet.` }, { status: 400 })
 
   const started = Date.now()
   try {
