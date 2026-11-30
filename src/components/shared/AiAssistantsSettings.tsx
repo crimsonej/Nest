@@ -10,6 +10,7 @@ import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { Textarea } from '../ui/Textarea'
 import { cn } from '@/lib/utils'
+import { ChelaUsageReport } from './ChelaUsageReport'
 
 interface Assistant {
   id: 'chela' | 'crimson'
@@ -88,6 +89,8 @@ export function AiAssistantsSettings() {
           {assistants.map((a) => <AssistantCard key={a.id} assistant={a} onSaved={load} />)}
         </div>
       )}
+
+      <ChelaUsageReport />
     </div>
   )
 }

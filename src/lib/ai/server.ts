@@ -176,11 +176,18 @@ export async function usageToday(assistant: AssistantId, userId: string) {
     .select('id', { count: 'exact', head: true })
     .eq('assistant_id', assistant)
     .eq('user_id', userId)
+    .neq('kind', 'limit')
     .gte('created_at', since)
   return count || 0
 }
 
-export async function recordUsage(assistant: AssistantId, userId: string, kind = 'chat') {
+export async function recordUsage(assistant: AssistantId, userId: string, kind = 'chat', extra: { flagged?: boolean; excerpt?: string } = {}) {
   const admin = createAdminClient()
-  await admin.from('ai_usage').insert({ assistant_id: assistant, user_id: userId, kind })
+  await admin.from('ai_usage').insert({
+    assistant_id: assistant,
+    user_id: userId,
+    kind,
+    flagged: Boolean(extra.flagged),
+    excerpt: extra.flagged && extra.excerpt ? extra.excerpt.slice(0, 400) : null,
+  })
 }

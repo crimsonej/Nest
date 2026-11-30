@@ -206,7 +206,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed }: ChelaChatProps) 
                 <Send className="h-4 w-4" />
               </button>
             </form>
-            <p className="px-4 pb-2 text-center text-[10px] text-text-muted">{name} can make mistakes. Check important facts with your notes.</p>
+            <p className="px-4 pb-2 text-center text-[10px] text-text-muted">{name} can make mistakes. Check important facts with your notes. Messages {name} declines are shared with your coordinator.</p>
           </motion.section>
         )}
       </AnimatePresence>
