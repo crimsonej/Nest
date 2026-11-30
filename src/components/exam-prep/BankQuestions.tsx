@@ -20,7 +20,7 @@ type Filter = 'all' | 'review' | 'off'
 const REVIEW_TOPIC = '__review__'
 const ALL_TOPICS = '__all__'
 
-export function BankQuestions({ bank }: { bank: ExamBank }) {
+export function BankQuestions({ bank, onOpenChela }: { bank: ExamBank; onOpenChela?: () => void }) {
   const supabase = useMemo(() => createClient(), [])
   const toast = useToast()
   const [topics, setTopics] = useState<ExamTopic[]>([])
@@ -31,7 +31,7 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
   const [search, setSearch] = useState('')
   const [newTopic, setNewTopic] = useState('')
   const [editing, setEditing] = useState<Partial<ExamQuestion> | null>(null)
-  const [aiOpen, setAiOpen] = useState(false)
+  const [pendingSuggestions, setPendingSuggestions] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -42,7 +42,10 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
     if (t.error || q.error) toast.error(errorMessage(t.error || q.error, 'Could not load the question bank.'))
     const topicList = (t.data as ExamTopic[]) || []
     setTopics(topicList)
-    setQuestions((q.data as ExamQuestion[]) || [])
+    const all = (q.data as ExamQuestion[]) || []
+    // Chela's pending suggestions are reviewed in the Chela tab.
+    setPendingSuggestions(all.filter((x) => x.source === 'ai' && x.needs_review).length)
+    setQuestions(all.filter((x) => !(x.source === 'ai' && x.needs_review)))
     setTopicId((current) => (current === ALL_TOPICS || current === REVIEW_TOPIC || topicList.some((t) => t.id === current) ? current : ALL_TOPICS))
     setLoading(false)
   }, [bank.id, supabase, toast])
@@ -202,8 +205,16 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
             {topicId === ALL_TOPICS ? ' in all topics' : topicId === REVIEW_TOPIC ? ' that need review' : currentTopic ? ` in ${currentTopic.name}` : ''}
           </p>
           <Button size="sm" onClick={() => setEditing({ topic_id: currentTopic?.id || topics[0]?.id, kind: 'single', is_active: true })} disabled={!topics.length}><Plus className="h-4 w-4" /> Add question</Button>
-          {currentTopic && <Button size="sm" variant="outline" onClick={() => setAiOpen(true)}><Sparkles className="h-4 w-4" /> Draft with AI</Button>}
+          {onOpenChela && <Button size="sm" variant="outline" onClick={onOpenChela}><Sparkles className="h-4 w-4" /> Create with Chela</Button>}
         </div>
+
+        {pendingSuggestions > 0 && onOpenChela && (
+          <button type="button" onClick={onOpenChela} className="flex w-full items-center gap-2 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-left text-sm hover:bg-primary/10">
+            <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+            <span className="flex-1"><span className="font-bold">{pendingSuggestions} Chela suggestion{pendingSuggestions === 1 ? '' : 's'}</span> waiting for your review. Students don&apos;t see them until you approve.</span>
+            <span className="text-xs font-bold text-primary">Review →</span>
+          </button>
+        )}
 
         {topicId === REVIEW_TOPIC && (
           <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
@@ -275,7 +286,6 @@ export function BankQuestions({ bank }: { bank: ExamBank }) {
       </div>
 
       {editing && <QuestionEditor bank={bank} topics={topics} initial={editing} onClose={() => setEditing(null)} onSaved={load} />}
-      {currentTopic && <AiDraftModal isOpen={aiOpen} onClose={() => setAiOpen(false)} topic={currentTopic} onDone={() => { setFilter('all'); setTopicId(REVIEW_TOPIC); load() }} />}
     </div>
   )
 }
@@ -297,7 +307,7 @@ function validate(q: { prompt: string; kind: QuestionKind; options: { text: stri
   return null
 }
 
-function QuestionEditor({ bank, topics, initial, onClose, onSaved }: { bank: ExamBank; topics: ExamTopic[]; initial: Partial<ExamQuestion>; onClose: () => void; onSaved: () => void }) {
+export function QuestionEditor({ bank, topics, initial, onClose, onSaved }: { bank: ExamBank; topics: ExamTopic[]; initial: Partial<ExamQuestion>; onClose: () => void; onSaved: () => void }) {
   const supabase = useMemo(() => createClient(), [])
   const { user } = useAuth()
   const toast = useToast()
@@ -405,51 +415,6 @@ function QuestionEditor({ bank, topics, initial, onClose, onSaved }: { bank: Exa
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={save} loading={saving}>Save</Button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-function AiDraftModal({ isOpen, onClose, topic, onDone }: { isOpen: boolean; onClose: () => void; topic: ExamTopic; onDone: () => void }) {
-  const toast = useToast()
-  const [notes, setNotes] = useState('')
-  const [count, setCount] = useState('10')
-  const [difficulty, setDifficulty] = useState('medium')
-  const [loading, setLoading] = useState(false)
-
-  async function run() {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/exam-prep/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic_id: topic.id, notes, count: Number(count), difficulty }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Drafting failed.')
-      toast.success(`${data.question_count} questions drafted. Check them before switching them on.`)
-      setNotes('')
-      onDone()
-      onClose()
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Drafting failed.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Modal isOpen={isOpen} onClose={loading ? () => {} : onClose} title={`Draft questions for "${topic.name}"`} description="AI writes drafts that stay switched off and marked for review until you approve each one." size="lg">
-      <div className="space-y-4">
-        <Textarea label="Notes to base them on (optional)" rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={15000} placeholder="Paste slides or notes for this topic. Without notes, the AI uses the topic name and existing questions as a guide." />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select label="How many" value={count} onChange={setCount} options={['5', '10', '15', '20'].map((v) => ({ value: v, label: `${v} questions` }))} />
-          <Select label="Difficulty" value={difficulty} onChange={setDifficulty} options={[{ value: 'easy', label: 'Easy' }, { value: 'medium', label: 'Medium' }, { value: 'hard', label: 'Hard' }]} />
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
-          <Button onClick={run} loading={loading}>{!loading && <Sparkles className="h-4 w-4" />}{loading ? 'Writing…' : 'Draft questions'}</Button>
         </div>
       </div>
     </Modal>

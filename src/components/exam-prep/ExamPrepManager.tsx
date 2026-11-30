@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BarChart3, FileText, GraduationCap, ListChecks, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowLeft, BarChart3, FileText, GraduationCap, ListChecks, Plus, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
 import { useExamUnits, type ExamRole } from '@/hooks/useExamUnits'
@@ -16,10 +16,11 @@ import { EmptyState } from '../ui/EmptyState'
 import { cn } from '@/lib/utils'
 import { BankAnalytics } from './BankAnalytics'
 import { BankQuestions } from './BankQuestions'
+import { BankChela } from './BankChela'
 import { PastPapers } from './PastPapers'
 import { MAX_TEST_QUESTIONS, errorMessage, type ExamBank, type UnitOption } from '@/lib/exam-prep'
 
-type Tab = 'analytics' | 'questions' | 'settings' | 'papers'
+type Tab = 'analytics' | 'questions' | 'chela' | 'settings' | 'papers'
 
 /** Exam Prep for coordinators, admins and lecturers. */
 export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }) {
@@ -67,6 +68,7 @@ export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }
           {([
             ['analytics', 'Analytics', BarChart3],
             ['questions', 'Questions', ListChecks],
+            ['chela', 'Chela', Sparkles],
             ['settings', 'Settings', Settings2],
             ['papers', 'Past papers', FileText],
           ] as [Tab, string, typeof BarChart3][]).map(([id, label, Icon]) => (
@@ -79,7 +81,8 @@ export function ExamPrepManager({ role }: { role: Exclude<ExamRole, 'student'> }
         </div>
 
         {tab === 'analytics' && <BankAnalytics bank={bank} />}
-        {tab === 'questions' && <BankQuestions bank={bank} />}
+        {tab === 'questions' && <BankQuestions bank={bank} onOpenChela={() => setTab('chela')} />}
+        {tab === 'chela' && <BankChela bank={bank} />}
         {tab === 'settings' && <BankSettings bank={bank} units={units} onSaved={load} onDeleted={() => { setBankId(null); load() }} />}
         {tab === 'papers' && (units.length ? <PastPapers units={units} canUpload /> : <Card><EmptyState icon={FileText} title="No course units" description="Past papers are shared per course unit." /></Card>)}
       </div>

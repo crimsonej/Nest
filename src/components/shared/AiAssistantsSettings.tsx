@@ -49,7 +49,7 @@ const RECOMMENDED: Record<string, string> = {
 }
 
 const ABOUT: Record<Assistant['id'], { role: string; icon: typeof Sparkles }> = {
-  chela: { role: 'Study buddy for students in Exam Prep. Also writes AI question drafts for staff.', icon: Sparkles },
+  chela: { role: 'Study buddy for students in Exam Prep. Also turns past papers and notes into suggested questions for staff to review.', icon: Sparkles },
   crimson: { role: 'Data-entry assistant on the AI Entry page: turns pasted student lists into rows.', icon: Bot },
 }
 
