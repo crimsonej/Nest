@@ -176,7 +176,7 @@ export async function POST(request: Request) {
       // Cloudflare allows about 50 outgoing requests per call, so only a few preferred chat
       // models are test-called; the rest are listed untested. (Testing every NVIDIA model
       // used to exceed the limit and the page reported "connection failed".)
-      const preferred = /(llama-3\.3-70b|llama-3\.1-8b|nemotron-super|mixtral|gemini-2\.5-flash|gemini-2\.0-flash|haiku|sonnet)/i
+      const preferred = /(nemotron-3\.5-lightning|mistral-large|glm-5|gemma-3-12b|nemotron|gemini-2\.5-flash|gemini-2\.0-flash|haiku|sonnet)/i
       const toTest = [...candidates.filter((m) => preferred.test(m.id)), ...candidates.filter((m) => !preferred.test(m.id))].slice(0, 6)
       const results = await Promise.all(toTest.map(async (item) => ({ item, usable: await testProviderModel(provider as Provider, apiKey, item.id).catch(() => false) })))
       const working = results.filter((r) => r.usable).map((r) => r.item)

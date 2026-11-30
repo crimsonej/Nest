@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { chatComplete, getAssistantConfig, DEFAULT_MODELS, type AiProvider, type AssistantId } from '@/lib/ai/server'
+import { chatComplete, getAssistantConfig, listModels, DEFAULT_MODELS, type AiProvider, type AssistantId } from '@/lib/ai/server'
 
 export const runtime = 'edge'
 export const dynamic = 'force-dynamic'
@@ -89,11 +89,20 @@ export async function POST(request: Request) {
   const auth = await requireCoordinator()
   if (auth.error) return auth.error
   const body = await request.json().catch(() => ({}))
-  if (body.action !== 'test' || !IDS.includes(body.id)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
+  if (!['test', 'models'].includes(body.action) || !IDS.includes(body.id)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
 
   const config = await getAssistantConfig(body.id)
   if (!config) return NextResponse.json({ error: 'Assistant not found.' }, { status: 404 })
   if (!config.apiKey) return NextResponse.json({ error: `No ${config.provider} API key is saved yet.` }, { status: 400 })
+
+  if (body.action === 'models') {
+    try {
+      const models = await listModels(config.provider, config.apiKey)
+      return NextResponse.json({ provider: config.provider, models })
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load models.' }, { status: 502 })
+    }
+  }
 
   const started = Date.now()
   try {

@@ -135,7 +135,7 @@ create table if not exists public.ai_assistants (
   display_name text not null,
   enabled boolean not null default true,
   provider text not null default 'nvidia' check (provider in ('nvidia', 'gemini', 'openrouter', 'claude')),
-  model text not null default 'meta/llama-3.3-70b-instruct',
+  model text not null default 'nvidia/nemotron-3.5-lightning-30b-a3b',
   instructions text not null default '',
   allowed text not null default '',
   forbidden text not null default '',
@@ -164,7 +164,7 @@ create index if not exists ai_usage_user_idx on public.ai_usage (assistant_id, u
 insert into public.ai_assistants (id, display_name, provider, model, instructions, allowed, forbidden, daily_limit)
 values
   (
-    'chela', 'Chela', 'nvidia', 'meta/llama-3.3-70b-instruct',
+    'chela', 'Chela', 'nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b',
     'You are Chela, a friendly and patient study buddy for university students preparing for exams. Explain ideas simply with short examples, check understanding with a quick question, and encourage the student.',
     'Explain concepts from the student''s question banks and topics. Explain why an answer in a finished test review is right or wrong. Give study tips and short practice questions. Summarise a topic.',
     'Do not write assignments, coursework or exam answers for students to hand in. Do not discuss topics unrelated to studying. Do not share personal opinions on politics or religion. Do not ask for or store personal information. Do not claim to be human.',

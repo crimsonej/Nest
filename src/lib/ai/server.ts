@@ -36,7 +36,7 @@ const ENV_KEYS: Record<AiProvider, string | undefined> = {
 }
 
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  nvidia: 'meta/llama-3.3-70b-instruct',
+  nvidia: 'nvidia/nemotron-3.5-lightning-30b-a3b',
   gemini: 'gemini-2.5-flash',
   openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
   claude: 'claude-haiku-5-5',
@@ -149,7 +149,7 @@ export async function chatComplete(
       if (response.status === 429) throw new Error('The AI service is busy (rate limit). Try again in a minute.')
       throw new Error(detail || `${config.provider} returned ${response.status}.`)
     }
-    return data.choices?.[0]?.message?.content || ''
+    return stripThinking(data.choices?.[0]?.message?.content || '')
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('The AI service took too long to answer. Try again.')
     if (error instanceof TypeError) throw new Error(`Could not reach ${config.provider}. Check the server's internet connection.`)
@@ -157,6 +157,38 @@ export async function chatComplete(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** Reasoning models may prefix their answer with <think>…</think>; students should only see the answer. */
+function stripThinking(text: string) {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '').trim()
+}
+
+const NOT_CHAT = /(embed|guard|safety|reward|retriever|rerank|parse|translate|clip|vision|-vl|ocr|tts|asr|speech|audio|image|video|diffusion|detector|deplot|cosmos)/i
+
+/** Models the provider offers right now (one request), for the settings page's model picker. */
+export async function listModels(provider: AiProvider, apiKey: string): Promise<string[]> {
+  if (provider === 'gemini') {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=200`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error?.message || `Gemini returned ${res.status}.`)
+    return (data.models || [])
+      .filter((m: any) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m: any) => String(m.name).replace(/^models\//, ''))
+      .filter((id: string) => !NOT_CHAT.test(id))
+      .sort()
+  }
+  if (provider === 'claude') {
+    const res = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error?.message || `Claude returned ${res.status}.`)
+    return (data.data || []).map((m: any) => m.id)
+  }
+  const endpoint = provider === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : 'https://openrouter.ai/api/v1'
+  const res = await fetch(`${endpoint}/models`, { headers: { Authorization: `Bearer ${apiKey}` } })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error?.message || data.detail || `${provider} returned ${res.status}.`)
+  return (data.data || []).map((m: any) => String(m.id)).filter((id: string) => !NOT_CHAT.test(id)).sort()
 }
 
 export function extractJson(text: string) {

@@ -38,12 +38,15 @@ const PROVIDERS = [
   { value: 'claude', label: 'Anthropic Claude' },
 ]
 
-const NVIDIA_MODELS = [
-  { value: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B Instruct (recommended)' },
-  { value: 'meta/llama-3.1-8b-instruct', label: 'Llama 3.1 8B Instruct (fastest)' },
-  { value: 'nvidia/llama-3.3-nemotron-super-49b-v1', label: 'Nemotron Super 49B' },
-  { value: 'mistralai/mixtral-8x7b-instruct-v0.1', label: 'Mixtral 8x7B Instruct' },
-]
+// Shown first in the picker when the provider offers them. Providers retire models often,
+// so the picker always lists what the provider offers right now.
+const RECOMMENDED: Record<string, string> = {
+  'nvidia/nemotron-3.5-lightning-30b-a3b': 'fast, recommended',
+  'mistralai/mistral-large-4-1t-a52b': 'strongest, slower',
+  'z-ai/glm-5.3-flash': 'fast',
+  'google/gemma-3-12b-it': 'light',
+  'gemini-2.5-flash': 'recommended',
+}
 
 const ABOUT: Record<Assistant['id'], { role: string; icon: typeof Sparkles }> = {
   chela: { role: 'Study buddy for students in Exam Prep. Also writes AI question drafts for staff.', icon: Sparkles },
@@ -105,7 +108,29 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
   const about = ABOUT[assistant.id]
   const Icon = about.icon
 
+  const [liveModels, setLiveModels] = useState<string[] | null>(null)
+  const [loadingModels, setLoadingModels] = useState(false)
+
   useEffect(() => setForm(assistant), [assistant])
+
+  const loadModels = useCallback(async () => {
+    setLoadingModels(true)
+    const res = await fetch('/api/ai-assistants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'models', id: assistant.id }) })
+    const data = await res.json().catch(() => ({}))
+    setLoadingModels(false)
+    if (!res.ok) {
+      setLiveModels(null)
+      setTestResult({ ok: false, text: data.error || 'Could not load the model list.' })
+      return
+    }
+    setLiveModels(data.models || [])
+  }, [assistant.id])
+
+  // The list belongs to the saved provider and key.
+  useEffect(() => {
+    if (assistant.has_key) loadModels()
+    else setLiveModels(null)
+  }, [assistant.has_key, assistant.provider, loadModels])
   const set = <K extends keyof Assistant>(key: K, value: Assistant[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   async function save(extra: Record<string, unknown> = {}) {
@@ -170,14 +195,34 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
           <Select label="AI service" value={form.provider} onChange={(v) => {
             const provider = v as Assistant['provider']
             set('provider', provider)
-            if (provider === 'nvidia' && !form.model.includes('/')) set('model', NVIDIA_MODELS[0].value)
+            if (provider === 'nvidia' && !form.model.includes('/')) set('model', 'nvidia/nemotron-3.5-lightning-30b-a3b')
+            if (provider === 'gemini' && form.model.includes('/')) set('model', 'gemini-2.5-flash')
           }} options={PROVIDERS} />
-          {form.provider === 'nvidia' ? (
-            <Select label="Model" value={NVIDIA_MODELS.some((m) => m.value === form.model) ? form.model : '__custom'} onChange={(v) => v !== '__custom' && set('model', v)}
-              options={[...NVIDIA_MODELS, { value: '__custom', label: 'Other (type below)' }]} />
-          ) : null}
-          <Input label={form.provider === 'nvidia' ? 'Model ID' : 'Model'} value={form.model} onChange={(e) => set('model', e.target.value)}
-            helperText={form.provider === 'nvidia' ? 'Any chat model ID from build.nvidia.com, e.g. meta/llama-3.3-70b-instruct' : form.provider === 'gemini' ? 'e.g. gemini-2.5-flash' : undefined} />
+          {liveModels && form.provider === assistant.provider && liveModels.length > 0 && (
+            <Select
+              label={`Model (${liveModels.length} available on ${assistant.provider} now)`}
+              value={liveModels.includes(form.model) ? form.model : ''}
+              placeholder="Choose a model"
+              onChange={(v) => v && set('model', v)}
+              searchable
+              options={[
+                ...liveModels.filter((m) => RECOMMENDED[m]).map((m) => ({ value: m, label: `${m} (${RECOMMENDED[m]})` })),
+                ...liveModels.filter((m) => !RECOMMENDED[m]).map((m) => ({ value: m, label: m })),
+              ]}
+            />
+          )}
+          <Input label="Model ID" value={form.model} onChange={(e) => set('model', e.target.value)}
+            helperText={assistant.has_key ? 'Pick from the list above or type an ID.' : 'Save a key first to see the models this provider offers now.'} />
+          {liveModels && form.provider === assistant.provider && form.model && !liveModels.includes(form.model) && (
+            <p className="rounded-xl bg-warning/10 px-3 py-2 text-xs font-semibold text-warning" role="alert">
+              {assistant.provider} does not offer &ldquo;{form.model}&rdquo; any more. Pick a model from the list above, then save.
+            </p>
+          )}
+          {assistant.has_key && (
+            <button type="button" onClick={loadModels} className="w-fit text-xs font-semibold text-primary hover:underline" disabled={loadingModels}>
+              {loadingModels ? 'Loading models…' : 'Refresh model list'}
+            </button>
+          )}
           <Input label="API key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off"
             placeholder={assistant.has_key ? `Saved (${assistant.keySource === 'environment' ? 'from server environment' : assistant.key_hint}). Paste a new key to replace it.` : form.provider === 'nvidia' ? 'nvapi-…' : 'Paste the key'}
             helperText="Stored on the server only. It is never sent back to any browser." />
