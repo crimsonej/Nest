@@ -1,5 +1,7 @@
-import { Fragment, type ReactNode } from 'react'
-import { AlertTriangle, Info } from 'lucide-react'
+'use client'
+
+import { Fragment, useState, type ReactNode } from 'react'
+import { AlertTriangle, Check, Copy, Info } from 'lucide-react'
 
 /**
  * A small, safe formatter for help articles (no HTML is ever injected). Supports:
@@ -31,11 +33,7 @@ export function HelpMarkdown({ text }: { text: string }) {
         index += 1
       }
       index += 1
-      blocks.push(
-        <pre key={blocks.length} className="overflow-x-auto rounded-xl border border-border bg-background/80 px-4 py-3 font-mono text-xs leading-relaxed text-text-primary">
-          <code>{code.join('\n')}</code>
-        </pre>
-      )
+      blocks.push(<CodeBlock key={blocks.length} code={code.join('\n')} />)
       continue
     }
 
@@ -132,4 +130,34 @@ function inline(text: string): ReactNode {
   }
   if (last < text.length) parts.push(text.slice(last))
   return parts.map((part, partIndex) => <Fragment key={partIndex}>{part}</Fragment>)
+}
+
+/** A command block with a Copy button, so students can paste commands into eNSP. */
+function CodeBlock({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <div className="relative">
+      <pre className="overflow-x-auto rounded-xl border border-border bg-background/80 py-3 pl-4 pr-20 font-mono text-xs leading-relaxed text-text-primary">
+        <code>{code}</code>
+      </pre>
+      <button
+        type="button"
+        onClick={copy}
+        className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        aria-label={copied ? 'Copied' : 'Copy commands'}
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+  )
 }
