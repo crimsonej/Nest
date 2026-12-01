@@ -722,6 +722,16 @@ function ArticleCard({
 
   const gallery = pictures.filter((file) => !referenced.has(file.file_name.toLowerCase()))
 
+  // Escape closes the enlarged picture.
+  useEffect(() => {
+    if (!zoom) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setZoom(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [zoom])
+
   return (
     <motion.li
       id={`help-card-${article.id}`}
