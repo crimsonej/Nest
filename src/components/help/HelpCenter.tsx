@@ -99,9 +99,12 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
     if (sectionRes.error || articleRes.error) {
       toast.error(canEdit ? (sectionRes.error || articleRes.error)?.message || 'Could not load help.' : 'Could not load help. Please refresh the page.')
     }
-    const nextSections = (sectionRes.data as HelpSection[]) || []
+    // The student view shows exactly what students see, even when a staff member opens it.
+    const allSections = (sectionRes.data as HelpSection[]) || []
+    const nextSections = canEdit ? allSections : allSections.filter((section) => section.is_published)
+    const allArticles = (articleRes.data as HelpArticle[]) || []
     setSections(nextSections)
-    setArticles((articleRes.data as HelpArticle[]) || [])
+    setArticles(canEdit ? allArticles : allArticles.filter((article) => article.is_published && nextSections.some((section) => section.id === article.section_id)))
     setActiveId((current) => (current && nextSections.some((section) => section.id === current) ? current : nextSections[0]?.id || null))
     setLoading(false)
   }, [canEdit, supabase, toast])
