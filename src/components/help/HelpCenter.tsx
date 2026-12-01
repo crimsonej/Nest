@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { createPortal } from 'react-dom'
 import {
   BookOpen,
   ChevronDown,
@@ -19,6 +20,8 @@ import {
   Trash2,
   Upload,
   Wrench,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
@@ -595,7 +598,7 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
             <div>
               <Textarea label="Steps and notes" rows={12} value={articleForm.body} onChange={(event) => setArticleForm({ ...articleForm, body: event.target.value })} className="font-mono text-xs" />
               <p className="mt-1 text-xs text-text-muted">
-                Formatting: <code>## Heading</code>, <code>1. step</code>, <code>- point</code>, <code>`command`</code>, <code>**bold**</code>, a line starting <code>&gt; </code> for a tip or <code>! </code> for a warning, and <code>```</code> on its own line around a block of commands.
+                Formatting: <code>## Heading</code>, <code>1. step</code>, <code>- point</code>, <code>`command`</code>, <code>**bold**</code>, a line starting <code>&gt; </code> for a tip or <code>! </code> for a warning, <code>```</code> on its own line around a block of commands, and <code>![Caption](picture.png)</code> on its own line to show an attached picture there.
               </p>
             </div>
             <div>
@@ -682,6 +685,42 @@ function ArticleCard({
   const fileRef = useRef<HTMLInputElement>(null)
   const files = article.files || []
   const panelId = `help-article-${article.id}`
+  const isImage = (file: HelpFile) => (file.mime_type || '').startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/i.test(file.file_name)
+  const pictures = files.filter(isImage)
+  const documents = files.filter((file) => !isImage(file))
+  // Pictures are shown inside the article; only staff see them in the file list (to manage them).
+  const listedFiles = canEdit ? files : documents
+  const referenced = useMemo(
+    () => new Set(Array.from(article.body.matchAll(/^\s*!\[[^\]]*\]\(([^)]+)\)\s*$/gm)).map((match) => match[1].trim().toLowerCase())),
+    [article.body]
+  )
+  const [pictureUrls, setPictureUrls] = useState<Record<string, string | undefined>>({})
+  const [zoom, setZoom] = useState<{ url: string; caption: string } | null>(null)
+  const pictureKey = pictures.map((file) => file.id).join(',')
+
+  // Signed links for the article's pictures, fetched when it is opened.
+  useEffect(() => {
+    if (!open || !pictures.length) return
+    let cancelled = false
+    setPictureUrls(Object.fromEntries(pictures.map((file) => [file.file_name.toLowerCase(), undefined])))
+    createClient()
+      .storage.from(HELP_BUCKET)
+      .createSignedUrls(pictures.map((file) => file.file_path), 60 * 60)
+      .then(({ data }) => {
+        if (cancelled || !data) return
+        const next: Record<string, string | undefined> = {}
+        pictures.forEach((file, i) => {
+          next[file.file_name.toLowerCase()] = data[i]?.signedUrl || undefined
+        })
+        setPictureUrls(next)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, pictureKey])
+
+  const gallery = pictures.filter((file) => !referenced.has(file.file_name.toLowerCase()))
 
   return (
     <motion.li
@@ -702,14 +741,19 @@ function ArticleCard({
               {!article.is_published && <Badge variant="warning" className="text-[10px]">Hidden from students</Badge>}
             </p>
             {article.summary && <p className="mt-0.5 text-xs text-text-secondary sm:text-sm">{article.summary}</p>}
-            {(article.platforms.length > 0 || files.length > 0) && (
+            {(article.platforms.length > 0 || listedFiles.length > 0 || pictures.length > 0) && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {article.platforms.map((item) => (
                   <Badge key={item} variant="secondary" className="text-[10px]">{platformLabel(item, true)}</Badge>
                 ))}
-                {files.length > 0 && (
+                {pictures.length > 0 && (
                   <Badge variant="primary" className="text-[10px]">
-                    <Paperclip className="mr-0.5 h-3 w-3" aria-hidden="true" /> {files.length} file{files.length === 1 ? '' : 's'}
+                    <ImageIcon className="mr-0.5 h-3 w-3" aria-hidden="true" /> {pictures.length} picture{pictures.length === 1 ? '' : 's'}
+                  </Badge>
+                )}
+                {documents.length > 0 && (
+                  <Badge variant="primary" className="text-[10px]">
+                    <Paperclip className="mr-0.5 h-3 w-3" aria-hidden="true" /> {documents.length} file{documents.length === 1 ? '' : 's'}
                   </Badge>
                 )}
               </div>
@@ -729,11 +773,16 @@ function ArticleCard({
             className="overflow-hidden"
           >
           <div id={panelId} className="space-y-4 border-t border-border px-4 py-4 sm:px-5">
-            {files.length > 0 && (
+            {listedFiles.length > 0 && (
               <div>
                 <p className="mb-2 text-xs font-bold uppercase tracking-wider text-text-muted">Files</p>
+                {canEdit && pictures.length > 0 && (
+                  <p className="mb-2 text-xs text-text-muted">
+                    Pictures show inside the article. To place one at a spot, put <code>![Caption]({pictures[0].file_name})</code> on its own line in the steps; any not placed appear under <em>Pictures</em> at the end.
+                  </p>
+                )}
                 <ul className="grid gap-2 sm:grid-cols-2">
-                  {files.map((file) => (
+                  {listedFiles.map((file) => (
                     <li key={file.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-surface-hover/40 px-3 py-2">
                       <FileIcon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                       <div className="min-w-0 flex-1">
@@ -754,7 +803,36 @@ function ArticleCard({
               </div>
             )}
 
-            {article.body.trim() ? <HelpMarkdown text={article.body} links={titleLinks} onOpen={onOpenArticle} /> : files.length === 0 ? <p className="text-sm text-text-muted">No steps or files yet.</p> : null}
+            {article.body.trim() ? (
+              <HelpMarkdown text={article.body} links={titleLinks} onOpen={onOpenArticle} images={pictureUrls} onZoom={setZoom} />
+            ) : files.length === 0 ? (
+              <p className="text-sm text-text-muted">No steps or files yet.</p>
+            ) : null}
+
+            {gallery.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wider text-text-muted">Pictures</p>
+                <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {gallery.map((file) => {
+                    const url = pictureUrls[file.file_name.toLowerCase()]
+                    const caption = file.file_name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
+                    return (
+                      <li key={file.id}>
+                        {url ? (
+                          <button type="button" onClick={() => setZoom({ url, caption })} className="block w-full overflow-hidden rounded-xl border border-border bg-surface-hover/30" aria-label={`Enlarge picture: ${caption}`}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt={caption} loading="lazy" className="aspect-video w-full object-cover transition-transform duration-300 hover:scale-105" />
+                          </button>
+                        ) : (
+                          <div className="aspect-video animate-pulse rounded-xl bg-surface-hover" aria-hidden="true" />
+                        )}
+                        <p className="mt-1 truncate text-[11px] text-text-muted">{caption}</p>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
 
             <p className="text-[11px] text-text-muted">Updated {new Date(article.updated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
 
@@ -787,6 +865,38 @@ function ArticleCard({
         )}
         </AnimatePresence>
       </Card>
+      {typeof document !== 'undefined' && createPortal(
+      <AnimatePresence>
+        {zoom && (
+          <motion.div
+            className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-black/85 p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setZoom(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={zoom.caption || 'Picture'}
+          >
+            <button type="button" onClick={() => setZoom(null)} className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25" aria-label="Close picture">
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <motion.img
+              src={zoom.url}
+              alt={zoom.caption}
+              initial={reduceMotion ? false : { scale: 0.92 }}
+              animate={{ scale: 1 }}
+              exit={reduceMotion ? undefined : { scale: 0.95 }}
+              className="max-h-[85vh] max-w-full rounded-xl bg-white object-contain"
+              onClick={(event) => event.stopPropagation()}
+            />
+            {zoom.caption && <p className="mt-3 max-w-2xl text-center text-sm text-white/85">{zoom.caption}</p>}
+          </motion.div>
+        )}
+      </AnimatePresence>,
+      document.body
+      )}
     </motion.li>
   )
 }

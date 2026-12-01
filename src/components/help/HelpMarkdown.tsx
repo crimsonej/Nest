@@ -15,10 +15,15 @@ import { AlertTriangle, Check, Copy, Info } from 'lucide-react'
 interface LinkContext {
   links?: Record<string, string>
   onOpen?: (id: string) => void
+  /** Attached pictures by lower-case file name → viewable URL (undefined while loading). */
+  images?: Record<string, string | undefined>
+  onZoom?: (image: { url: string; caption: string }) => void
 }
 
-export function HelpMarkdown({ text, links, onOpen }: { text: string } & LinkContext) {
-  const ctx: LinkContext = { links, onOpen }
+const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)]+)\)$/
+
+export function HelpMarkdown({ text, links, onOpen, images, onZoom }: { text: string } & LinkContext) {
+  const ctx: LinkContext = { links, onOpen, images, onZoom }
   const inline = (value: string) => renderInline(value, ctx)
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const blocks: ReactNode[] = []
@@ -29,6 +34,31 @@ export function HelpMarkdown({ text, links, onOpen }: { text: string } & LinkCon
     const trimmed = line.trim()
 
     if (!trimmed) {
+      index += 1
+      continue
+    }
+
+    // ![Caption](picture-name.png) shows an attached picture inside the article.
+    const image = trimmed.match(IMAGE_LINE)
+    if (image) {
+      const caption = image[1].trim()
+      const key = image[2].trim().toLowerCase()
+      if (images && key in images) {
+        const url = images[key]
+        blocks.push(
+          <figure key={blocks.length} className="overflow-hidden rounded-xl border border-border bg-surface-hover/30">
+            {url ? (
+              <button type="button" onClick={() => onZoom?.({ url, caption })} className="block w-full cursor-zoom-in" aria-label={caption ? `Enlarge picture: ${caption}` : 'Enlarge picture'}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt={caption} loading="lazy" className="mx-auto max-h-[480px] w-auto max-w-full object-contain" />
+              </button>
+            ) : (
+              <div className="h-48 animate-pulse bg-surface-hover" aria-hidden="true" />
+            )}
+            {caption && <figcaption className="border-t border-border px-3 py-2 text-xs text-text-secondary">{caption}</figcaption>}
+          </figure>
+        )
+      }
       index += 1
       continue
     }
@@ -104,7 +134,7 @@ export function HelpMarkdown({ text, links, onOpen }: { text: string } & LinkCon
     }
 
     const paragraph: string[] = []
-    while (index < lines.length && lines[index].trim() && !/^(#{2,3} |```|> |! |[-*] |\d+[.)] )/.test(lines[index].trim())) {
+    while (index < lines.length && lines[index].trim() && !/^(#{2,3} |```|> |! |[-*] |\d+[.)] |!\[)/.test(lines[index].trim())) {
       paragraph.push(lines[index].trim())
       index += 1
     }
