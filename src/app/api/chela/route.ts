@@ -151,7 +151,7 @@ export async function POST(request: Request) {
             'All Help articles:',
             ...rows.map((row) => `- ${link(row)} (${row.section?.title}${row.platforms.length ? `; for ${row.platforms.join(', ')}` : ''})${row.summary ? `: ${row.summary}` : ''}`),
             ...(relevant.length
-              ? ['', 'Most relevant articles in full:', ...relevant.map((row) => `### ${row.title}\nLink: ${link(row)}\n${row.body.slice(0, 3000)}`)]
+              ? ['', 'Most relevant articles in full:', ...relevant.map((row) => `### ${row.title}\nLink: ${link(row)}\n${row.body.slice(0, 6000)}`)]
               : []),
           ].join('\n')
         )
