@@ -14,14 +14,6 @@ export interface AccountPause {
 interface PausableStudent {
   id: string
   full_name?: string | null
-  role?: string | null
-  status?: string | null
-}
-
-/** Only plain students (and selected coordinators) can be paused; staff never can. */
-export function canBePaused(student: PausableStudent | null | undefined) {
-  if (!student) return false
-  return student.role === 'student' && !['coordinator', 'admin'].includes(student.status || 'normal')
 }
 
 /** Loads which students are paused and lets staff pause or unpause them. */
@@ -30,12 +22,17 @@ export function useAccountPauses() {
   const toast = useToast()
   const [pauses, setPauses] = useState<Map<string, AccountPause>>(new Map())
   const [busyId, setBusyId] = useState<string | null>(null)
+  // Students the signed-in user may pause (decided by the database: coordinators and admins any
+  // student, lecturers their unit's students, selected coordinators their units' students).
+  const [allowed, setAllowed] = useState<Set<string>>(new Set())
 
   const load = useCallback(async () => {
-    const { data } = await supabase
-      .from('account_pauses')
-      .select('user_id, paused_by, paused_at, paused_by_user:users!account_pauses_paused_by_fkey(full_name)')
+    const [{ data }, { data: ids }] = await Promise.all([
+      supabase.from('account_pauses').select('user_id, paused_by, paused_at, paused_by_user:users!account_pauses_paused_by_fkey(full_name)'),
+      supabase.rpc('pausable_student_ids'),
+    ])
     setPauses(new Map(((data as unknown as AccountPause[]) || []).map((row) => [row.user_id, row])))
+    setAllowed(new Set(((ids as unknown as string[]) || []).map(String)))
   }, [supabase])
 
   useEffect(() => {
@@ -70,5 +67,5 @@ export function useAccountPauses() {
     [load, pauses, supabase, toast]
   )
 
-  return { pauses, isPaused: (id: string) => pauses.has(id), toggle, busyId, reload: load }
+  return { pauses, isPaused: (id: string) => pauses.has(id), canPause: (id: string) => allowed.has(id), toggle, busyId, reload: load }
 }

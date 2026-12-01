@@ -46,7 +46,7 @@ import { createClient } from '@/lib/supabase/client'
 import { validateRegNumber } from '@/lib/local-data'
 import { cn, formatNumber, getInitials, parseCSV } from '@/lib/utils'
 import { useToast } from '@/hooks/useToast'
-import { useAccountPauses, canBePaused } from '@/hooks/useAccountPauses'
+import { useAccountPauses } from '@/hooks/useAccountPauses'
 
 export function CoordinatorStudents() {
   const toast = useToast()
@@ -1054,7 +1054,7 @@ export function CoordinatorStudents() {
                                 <X className="h-4 w-4" />
                               </button>
                             )}
-                            {canBePaused(row) && (
+                            {accountPauses.canPause(row.id) && (
                               <button
                                 onClick={() => accountPauses.toggle(row)}
                                 disabled={accountPauses.busyId === row.id}
@@ -1170,7 +1170,7 @@ export function CoordinatorStudents() {
                           <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); handleOpenSCModal(student) }}>
                             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                           </Button>
-                          {canBePaused(student) && (
+                          {accountPauses.canPause(student.id) && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -1444,7 +1444,7 @@ export function CoordinatorStudents() {
                 <ShieldCheck className="h-4 w-4 mr-1.5 text-success" />
                 Configure SC Powers
               </Button>
-              {canBePaused(detailStudent) && (
+              {accountPauses.canPause(detailStudent.id) && (
                 <Button
                   variant={accountPauses.isPaused(detailStudent.id) ? 'outline' : 'ghost'}
                   size="sm"

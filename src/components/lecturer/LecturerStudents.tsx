@@ -27,7 +27,7 @@ import { createClient } from '@/lib/supabase/client'
 import { cn, formatNumber, getInitials } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
-import { useAccountPauses, canBePaused } from '@/hooks/useAccountPauses'
+import { useAccountPauses } from '@/hooks/useAccountPauses'
 
 export function LecturerStudents() {
   const toast = useToast()
@@ -378,7 +378,7 @@ export function LecturerStudents() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
-                          {canBePaused(s) && (
+                          {accountPauses.canPause(s.id) && (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -431,7 +431,7 @@ export function LecturerStudents() {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      {canBePaused(s) && (
+                      {accountPauses.canPause(s.id) && (
                         <Button
                           size="sm"
                           variant="ghost"
