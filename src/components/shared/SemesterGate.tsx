@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import Image from 'next/image'
-import { AlertTriangle, CalendarClock, CheckCircle2, Info, Lock, LogOut, Megaphone, ShieldCheck, X } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CheckCircle2, Info, Lock, LogOut, Megaphone, ShieldCheck, Wrench, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
@@ -32,6 +32,9 @@ function readDismissed(): string[] {
 function useAnnouncements(role: Role) {
   const [items, setItems] = useState<Announcement[]>([])
   const { user } = useAuth()
+  const { access, locked } = useSemester()
+  // "Semester has ended" notices belong to a semester-end lock only, not maintenance or an open portal.
+  const semesterEndLock = locked && (access?.reason || 'maintenance') === 'semester_ended'
 
   useEffect(() => {
     if (!user) return
@@ -46,9 +49,13 @@ function useAnnouncements(role: Role) {
       .limit(5)
       .then(({ data }) => {
         const now = Date.now()
-        setItems(((data as Announcement[]) || []).filter((item) => !item.expires_at || new Date(item.expires_at).getTime() > now))
+        setItems(
+          ((data as Announcement[]) || []).filter(
+            (item) => (!item.expires_at || new Date(item.expires_at).getTime() > now) && (item.kind !== 'semester_end' || semesterEndLock)
+          )
+        )
       })
-  }, [user, role])
+  }, [user, role, semesterEndLock])
 
   return items
 }
@@ -101,23 +108,38 @@ function LockScreen({ announcements }: { announcements: Announcement[] }) {
   const { signOut, user } = useAuth()
   const { access, currentSemester } = useSemester()
   const reopens = access?.locked_until ? new Date(access.locked_until) : null
+  const reason = access?.reason || 'maintenance'
+  const screen =
+    reason === 'semester_ended'
+      ? {
+          icon: Lock,
+          eyebrow: 'Nest portal closed',
+          title: currentSemester ? `${currentSemester.name} has ended` : 'This semester has ended',
+          text: 'The Nest portal is closed while the next semester is being prepared.',
+        }
+      : reason === 'maintenance'
+        ? { icon: Wrench, eyebrow: 'Down for maintenance', title: 'We’ll be back soon', text: 'Nest is being updated. Please check back shortly.' }
+        : { icon: Lock, eyebrow: 'Nest portal closed', title: 'We’ll be back soon', text: 'The Nest portal is closed for now. Please check back later.' }
+  const ScreenIcon = screen.icon
+  // A short maintenance window needs the time, not only the day.
+  const reopensLabel = reopens
+    ? reason === 'maintenance'
+      ? reopens.toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      : reopens.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    : null
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center py-10 text-center">
       <div className="relative mb-6 flex h-20 w-20 items-center justify-center rounded-3xl border border-primary/25 bg-primary-light shadow-lg shadow-primary/10">
-        <Lock className="h-9 w-9 text-primary" aria-hidden="true" />
+        <ScreenIcon className="h-9 w-9 text-primary" aria-hidden="true" />
       </div>
-      <p className="text-[11px] font-black uppercase tracking-[0.18em] text-primary">Nest portal closed</p>
-      <h1 className="mt-2 text-2xl font-black tracking-tight text-text-primary sm:text-3xl">
-        {currentSemester?.status === 'ended' ? `${currentSemester.name} has ended` : 'We’ll be back soon'}
-      </h1>
-      <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-text-secondary">
-        {access?.message || 'The Nest portal is closed while the next semester is being prepared.'}
-      </p>
-      {reopens && (
+      <p className="text-[11px] font-black uppercase tracking-[0.18em] text-primary">{screen.eyebrow}</p>
+      <h1 className="mt-2 text-2xl font-black tracking-tight text-text-primary sm:text-3xl">{screen.title}</h1>
+      <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-text-secondary">{access?.message || screen.text}</p>
+      {reopensLabel && (
         <p className="mt-5 inline-flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-4 py-2.5 text-sm font-bold text-text-primary shadow-xs">
           <CalendarClock className="h-4 w-4 text-primary" aria-hidden="true" />
-          Reopens {reopens.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+          Back {reopensLabel}
         </p>
       )}
       {announcements.length > 0 && (

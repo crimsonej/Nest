@@ -31,7 +31,7 @@ import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useSemesterEvents } from '@/hooks/useSemesterEvents'
 import { SEMESTER_EVENT_KINDS, eventDateRange, eventKindLabel, eventStatus } from '@/lib/reports/calendar'
-import type { Announcement, Semester, SemesterEvent, SemesterEventKind } from '@/types'
+import type { Announcement, LockReason, Semester, SemesterEvent, SemesterEventKind } from '@/types'
 
 const fieldClasses =
   'w-full rounded-2xl border border-border/80 bg-surface/90 px-4 py-2.5 text-sm text-text-primary shadow-sm transition-colors focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/15'
@@ -60,6 +60,12 @@ function formatDateTime(value: string) {
   return new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
+const LOCK_REASONS: { value: LockReason; label: string; placeholder: string }[] = [
+  { value: 'maintenance', label: 'Maintenance', placeholder: 'Nest is being updated. Please check back shortly.' },
+  { value: 'semester_ended', label: 'Semester has ended', placeholder: 'The Nest portal is closed while the next semester is being prepared.' },
+  { value: 'other', label: 'Other', placeholder: 'The Nest portal is closed for now. Please check back later.' },
+]
+
 const emptyAnnouncement = { title: '', body: '', audience: 'students', tone: 'info', expires_at: '' }
 
 function statusBadge(semester: Semester) {
@@ -83,6 +89,7 @@ export function SemesterManager() {
 
   // Lock form
   const [lockMessage, setLockMessage] = useState('')
+  const [lockReason, setLockReason] = useState<LockReason>('maintenance')
   const [lockUntil, setLockUntil] = useState('')
 
   // Import form
@@ -130,7 +137,8 @@ export function SemesterManager() {
 
   useEffect(() => {
     setLockMessage(access?.message || '')
-    setLockUntil(toDateTimeLocal(access?.locked_until))
+    setLockReason(access?.is_locked && access.reason ? access.reason : 'maintenance')
+    setLockUntil(isoToLocalInput(access?.locked_until))
   }, [access])
 
   useEffect(() => {
@@ -203,6 +211,7 @@ export function SemesterManager() {
           is_locked: lock,
           locked_until: lock && lockUntil ? new Date(lockUntil).toISOString() : null,
           message: lock ? lockMessage.trim() || null : access?.message || null,
+          ...(lock ? { reason: lockReason } : {}),
           updated_by: user?.id,
           updated_at: new Date().toISOString(),
         })
@@ -235,6 +244,7 @@ export function SemesterManager() {
           .from('student_access')
           .update({
             is_locked: true,
+            reason: 'semester_ended',
             locked_until: endOptions.until ? new Date(endOptions.until).toISOString() : null,
             message: endOptions.message.trim() || null,
             updated_by: user?.id,
@@ -250,6 +260,7 @@ export function SemesterManager() {
           body: endOptions.message.trim(),
           audience: 'students',
           tone: 'warning',
+          kind: 'semester_end',
           semester_id: endTarget.id,
           // Stops showing by itself when the portal is due to reopen.
           expires_at: endOptions.until ? new Date(endOptions.until).toISOString() : null,
@@ -515,17 +526,40 @@ export function SemesterManager() {
           <p className="mt-0.5 text-xs text-text-secondary">
             {locked
               ? access?.locked_until
-                ? `Locked until ${new Date(access.locked_until).toLocaleString()}. It reopens on its own at that time.`
-                : 'Locked until someone opens it again.'
+                ? `Locked for ${LOCK_REASONS.find((item) => item.value === (access.reason || 'maintenance'))?.label.toLowerCase()} until ${new Date(access.locked_until).toLocaleString()}. It reopens on its own at that time.`
+                : `Locked for ${LOCK_REASONS.find((item) => item.value === (access?.reason || 'maintenance'))?.label.toLowerCase()} until someone opens it again.`
               : 'Students can sign in and use the portal.'}
           </p>
           <div className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="lock-reason" className="block text-sm font-semibold text-text-primary">Reason</label>
+              <select
+                id="lock-reason"
+                className={cn(fieldClasses, 'mt-1.5')}
+                value={lockReason}
+                onChange={(event) => {
+                  const next = event.target.value as LockReason
+                  setLockReason(next)
+                  // Don't carry a semester-end message over to a maintenance lock (or the other way round).
+                  setLockMessage(access?.is_locked && access.reason === next ? access.message || '' : '')
+                }}
+              >
+                {LOCK_REASONS.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-text-muted">
+                {lockReason === 'semester_ended'
+                  ? 'Students see that the semester has ended, plus any semester-end announcement.'
+                  : 'Students see a closed screen. Semester-end announcements stay hidden.'}
+              </p>
+            </div>
             <Textarea
-              label="Message students see while locked"
+              label="Message students see while locked (optional)"
               rows={3}
               value={lockMessage}
               onChange={(event) => setLockMessage(event.target.value)}
-              placeholder="Semester 1 has ended. The portal reopens when Semester 2 begins."
+              placeholder={LOCK_REASONS.find((item) => item.value === lockReason)?.placeholder}
             />
             <div>
               <label htmlFor="lock-until" className="block text-sm font-semibold text-text-primary">Reopen automatically on (optional)</label>
@@ -766,6 +800,7 @@ export function SemesterManager() {
                         <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-text-primary">
                           {item.title}
                           {live ? <Badge variant="success" className="text-[10px]">Showing</Badge> : <Badge variant="secondary" className="text-[10px]">{expired ? 'Ended' : 'Hidden'}</Badge>}
+                          {item.kind === 'semester_end' && <Badge variant="warning" className="text-[10px]">Only while closed for semester end</Badge>}
                         </p>
                         <p className="mt-0.5 line-clamp-2 text-xs text-text-secondary">{item.body}</p>
                         <p className="mt-1.5 text-[11px] text-text-muted">

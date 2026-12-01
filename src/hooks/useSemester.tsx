@@ -67,7 +67,7 @@ export function SemesterProvider({ children }: { children: ReactNode }) {
     const supabase = createClient()
     const [semesterRes, accessRes] = await Promise.all([
       supabase.from('semesters').select('*').order('academic_year', { ascending: false }).order('term_number', { ascending: false }),
-      user ? supabase.from('student_access').select('is_locked, locked_until, message, updated_at').maybeSingle() : Promise.resolve({ data: null }),
+      user ? supabase.from('student_access').select('is_locked, locked_until, message, reason, updated_at').maybeSingle() : Promise.resolve({ data: null }),
     ])
     const nextSemesters = (semesterRes.data as Semester[]) || []
     const nextAccess = (accessRes.data as StudentAccess | null) || null

@@ -196,8 +196,11 @@ export interface SemesterEvent {
   created_at: string
 }
 
+export type LockReason = 'semester_ended' | 'maintenance' | 'other'
+
 export interface StudentAccess {
   is_locked: boolean
+  reason?: LockReason
   locked_until: string | null
   message: string | null
   updated_at: string
@@ -213,4 +216,6 @@ export interface Announcement {
   is_active: boolean
   expires_at: string | null
   created_at: string
+  /** 'semester_end' notices only show while the portal is locked because a semester ended. */
+  kind?: 'general' | 'semester_end'
 }
