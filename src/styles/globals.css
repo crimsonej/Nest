@@ -237,6 +237,28 @@ html.palette-transitioning::after {
     -ms-overflow-style: none;
   }
 
+  /* iPhone Safari gives date/time fields a fixed minimum width (so they spill out of their
+     box) and collapses them when empty. Make them behave like normal text fields. */
+  input[type='date'],
+  input[type='datetime-local'],
+  input[type='time'],
+  input[type='month'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.75rem;
+    text-align: left;
+  }
+  input[type='date']::-webkit-date-and-time-value,
+  input[type='datetime-local']::-webkit-date-and-time-value,
+  input[type='time']::-webkit-date-and-time-value,
+  input[type='month']::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.25rem;
+  }
+
   *::-webkit-scrollbar {
     display: none;
     width: 0;
