@@ -1,6 +1,8 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, Send, Sparkles, X, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -30,14 +32,20 @@ interface ChelaChatProps {
   inline?: boolean
   /** 'staff' gives Chela the bank's results and talks to the coordinator. */
   mode?: 'student' | 'staff'
+  /** On the Help page Chela opens with set-up and lab questions. */
+  topic?: 'study' | 'help'
 }
 
 const STARTERS = ['Which topic should I revise first?', 'Quiz me with 3 quick questions', 'Explain VLAN tagging simply', 'Give me tips for objective exams']
+const HELP_STARTERS = ['How do I install eNSP on Windows 11?', 'eNSP says error 40. What do I do?', 'Can I use eNSP on a MacBook?', 'Where do I find the lab guides?']
 const STAFF_STARTERS = ['How are students doing this week?', 'Which topics are weakest and why?', 'Which students need help?', 'Which questions might be badly worded?', 'Which topics need more questions?']
 
 /** Chela the study buddy: a floating chat panel. */
-export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mode = 'student' }: ChelaChatProps) {
+export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mode = 'student', topic = 'study' }: ChelaChatProps) {
   const staff = mode === 'staff'
+  const pathname = usePathname()
+  // Links to Help articles go to this workspace's own Help page.
+  const helpPath = `/${(pathname || '/student').split('/')[1] || 'student'}/help`
   const supabase = useMemo(() => createClient(), [])
   const [name, setName] = useState('Chela')
   const [enabled, setEnabled] = useState<boolean | null>(null)
@@ -83,6 +91,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
           messages: next,
           bank_id: bankId,
           mode,
+          help_path: helpPath,
           review: review ? { prompt: review.prompt, options: review.options, correct: review.correct, chosen: review.chosen, topic_name: review.topic_name } : undefined,
         }),
       })
@@ -166,7 +175,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
                       : <>Hi! I&apos;m {name} 👋 I can explain topics, help you understand questions you got wrong, and suggest what to revise. What are we studying?</>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {(staff ? STAFF_STARTERS : STARTERS).map((starter) => (
+                    {(staff ? STAFF_STARTERS : topic === 'help' ? HELP_STARTERS : STARTERS).map((starter) => (
                       <button key={starter} type="button" onClick={() => send(starter)} className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10">
                         {starter}
                       </button>
@@ -261,14 +270,26 @@ function RichText({ text }: { text: string }) {
 }
 
 function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g)
   return (
     <>
-      {parts.map((part, i) =>
-        part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong>
+      {parts.map((part, i) => {
+        const link = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)
+        if (link) {
+          const [, label, href] = link
+          // Only links inside Nest or to https pages; anything else is shown as text.
+          if (href.startsWith('/') && !href.startsWith('//')) {
+            return <Link key={i} href={href} className="font-semibold text-primary underline underline-offset-2">{label}</Link>
+          }
+          if (href.startsWith('https://')) {
+            return <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline underline-offset-2">{label}</a>
+          }
+          return <Fragment key={i}>{label}</Fragment>
+        }
+        return part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong>
         : part.startsWith('`') && part.endsWith('`') ? <code key={i} className="rounded bg-background px-1 py-0.5 font-mono text-[12px]">{part.slice(1, -1)}</code>
         : <Fragment key={i}>{part}</Fragment>
-      )}
+      })}
     </>
   )
 }

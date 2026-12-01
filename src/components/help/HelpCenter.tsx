@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import {
   BookOpen,
   ChevronDown,
@@ -41,6 +42,7 @@ import {
   type HelpSection,
 } from '@/lib/help'
 import { HelpMarkdown } from './HelpMarkdown'
+import { ChelaChat } from '../exam-prep/ChelaChat'
 
 const ICONS: Record<string, typeof BookOpen> = {
   book: BookOpen,
@@ -64,6 +66,18 @@ type SectionForm = { id?: string; title: string; description: string; icon: stri
 type ArticleForm = { id?: string; section_id: string; title: string; summary: string; body: string; platforms: string[]; sort_order: number; is_published: boolean }
 
 export function HelpCenter({ canEdit }: { canEdit: boolean }) {
+  // useSearchParams needs a Suspense boundary on statically rendered pages.
+  return (
+    <Suspense fallback={null}>
+      <HelpCenterInner canEdit={canEdit} />
+    </Suspense>
+  )
+}
+
+function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
+  const searchParams = useSearchParams()
+  const targetArticle = searchParams.get('article')
+  const [chelaOpen, setChelaOpen] = useState(false)
   const supabase = useMemo(() => createClient(), [])
   const toast = useToast()
   const [sections, setSections] = useState<HelpSection[]>([])
@@ -95,6 +109,19 @@ export function HelpCenter({ canEdit }: { canEdit: boolean }) {
   useEffect(() => {
     load()
   }, [load])
+
+  // ?article=<id> (used by Chela's links) opens that article in its section.
+  useEffect(() => {
+    if (!targetArticle) return
+    const article = articles.find((item) => item.id === targetArticle)
+    if (!article) return
+    setSearch('')
+    setPlatform('all')
+    setActiveId(article.section_id)
+    setOpenArticle(article.id)
+    const timer = window.setTimeout(() => document.getElementById(`help-card-${article.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+    return () => window.clearTimeout(timer)
+  }, [targetArticle, articles])
 
   const active = sections.find((section) => section.id === activeId) || null
   const query = search.trim().toLowerCase()
@@ -433,6 +460,8 @@ export function HelpCenter({ canEdit }: { canEdit: boolean }) {
         </div>
       )}
 
+      <ChelaChat open={chelaOpen} onOpenChange={setChelaOpen} topic="help" />
+
       {/* Section editor */}
       <Modal isOpen={!!sectionForm} onClose={() => setSectionForm(null)} title={sectionForm?.id ? 'Edit section' : 'New section'} size="md">
         {sectionForm && (
@@ -571,7 +600,7 @@ function ArticleCard({
   const panelId = `help-article-${article.id}`
 
   return (
-    <li>
+    <li id={`help-card-${article.id}`} className="scroll-mt-24">
       <Card className={cn('overflow-hidden', !article.is_published && 'border-dashed opacity-80')}>
         <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={panelId} className="flex w-full items-start gap-3 px-4 py-4 text-left sm:px-5">
           <div className="min-w-0 flex-1">

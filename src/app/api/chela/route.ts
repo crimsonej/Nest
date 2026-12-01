@@ -17,6 +17,42 @@ const MAX_HISTORY = 10
 const DECLINE_TAG = '[[DECLINED]]'
 const STUDENT_BREAK_MESSAGE = 'Chela is taking a short break. Please try again in a few minutes.'
 
+const HELP_PATH = /^\/(student|coordinator|admin|lecturer)\/help$/
+const STOP_WORDS = new Set('the and for you your with that this how what why when where can not are was has have its but get got from into does did any all our out who use using about just like there they them then than will would could should please help need want know'.split(' '))
+
+interface HelpRow {
+  id: string
+  title: string
+  summary: string | null
+  body: string
+  platforms: string[]
+  section: { title: string } | null
+}
+
+/** Picks the Help articles most related to what the student asked. */
+function rankHelp(rows: HelpRow[], question: string) {
+  const words = Array.from(new Set(question.toLowerCase().match(/[a-z0-9]+/g) || [])).filter((word) => (word.length >= 3 || /^\d+$/.test(word)) && !STOP_WORDS.has(word))
+  const lab = question.toLowerCase().match(/lab\s*(\d+)/)?.[1]
+  return rows
+    .map((row) => {
+      const title = row.title.toLowerCase()
+      const summary = (row.summary || '').toLowerCase()
+      const body = row.body.toLowerCase()
+      let score = 0
+      for (const word of words) {
+        if (title.includes(word)) score += 3
+        if (summary.includes(word)) score += 2
+        if (body.includes(word)) score += 1
+      }
+      if (lab && new RegExp(`\\blab\\s*${lab}\\b`).test(title)) score += 10
+      return { row, score }
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((item) => item.row)
+}
+
 interface ReviewContext {
   prompt: string
   options: { id: string; text: string }[]
@@ -91,6 +127,34 @@ export async function POST(request: Request) {
         const topics = ((progress as any)?.topics || []) as { name: string; answered: number; correct: number }[]
         const lines = topics.map((t) => `- ${t.name}: ${t.answered ? `${Math.round((t.correct / t.answered) * 100)}% of ${t.answered} answered` : 'not practised yet'}`)
         contextParts.push(`The student is studying "${bank.title}". Topics and their results so far:\n${lines.join('\n')}\nStay within these topics. Suggest focusing on the weakest ones when it helps.`)
+      }
+    }
+
+    // Nest's Help page: Chela can point students to the right article and share its steps.
+    if (!staffMode) {
+      const helpPath = typeof body.help_path === 'string' && HELP_PATH.test(body.help_path) ? body.help_path : '/student/help'
+      const { data: helpRows } = await supabase
+        .from('help_articles')
+        .select('id, title, summary, body, platforms, section:help_sections(title)')
+        .eq('is_published', true)
+        .order('sort_order')
+        .limit(80)
+      const rows = ((helpRows as unknown as HelpRow[]) || []).filter((row) => row.section)
+      if (rows.length) {
+        const recentQuestions = history.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ')
+        const relevant = rankHelp(rows, recentQuestions)
+        const link = (row: HelpRow) => `[${row.title}](${helpPath}?article=${row.id})`
+        contextParts.push(
+          [
+            "Nest has a Help page with lab guides and set-up fixes (for example installing Huawei eNSP). Helping students find and follow these articles is part of your role, even when it is not about the question bank.",
+            'When an article answers the question: give the key steps briefly in your own words, then link to it using the exact markdown link shown, e.g. "Full steps: [Title](link)". Only use links from this list, never invent one. If the device matters (Windows 11, Windows 10, Mac with an Intel or Apple chip, Linux), ask which device they have or cover the right one. Base set-up advice only on these articles; if none fits, say so and suggest asking their coordinator.',
+            'All Help articles:',
+            ...rows.map((row) => `- ${link(row)} (${row.section?.title}${row.platforms.length ? `; for ${row.platforms.join(', ')}` : ''})${row.summary ? `: ${row.summary}` : ''}`),
+            ...(relevant.length
+              ? ['', 'Most relevant articles in full:', ...relevant.map((row) => `### ${row.title}\nLink: ${link(row)}\n${row.body.slice(0, 3000)}`)]
+              : []),
+          ].join('\n')
+        )
       }
     }
 
