@@ -107,12 +107,12 @@ function LockScreen({ announcements }: { announcements: Announcement[] }) {
       <div className="relative mb-6 flex h-20 w-20 items-center justify-center rounded-3xl border border-primary/25 bg-primary-light shadow-lg shadow-primary/10">
         <Lock className="h-9 w-9 text-primary" aria-hidden="true" />
       </div>
-      <p className="text-[11px] font-black uppercase tracking-[0.18em] text-primary">Student portal closed</p>
+      <p className="text-[11px] font-black uppercase tracking-[0.18em] text-primary">Nest portal closed</p>
       <h1 className="mt-2 text-2xl font-black tracking-tight text-text-primary sm:text-3xl">
         {currentSemester?.status === 'ended' ? `${currentSemester.name} has ended` : 'We’ll be back soon'}
       </h1>
       <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-text-secondary">
-        {access?.message || 'The student portal is closed while the next semester is being prepared.'}
+        {access?.message || 'The Nest portal is closed while the next semester is being prepared.'}
       </p>
       {reopens && (
         <p className="mt-5 inline-flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-4 py-2.5 text-sm font-bold text-text-primary shadow-xs">
@@ -348,7 +348,7 @@ export function SemesterGate({ role, children }: { role: Role; children: ReactNo
           )}
           {staff && locked && role === 'student' && (
             <p className="flex items-center gap-2 rounded-2xl border border-danger/30 bg-danger-light/70 px-4 py-3 text-sm font-semibold text-text-primary">
-              <Lock className="h-4 w-4 text-danger" aria-hidden="true" /> The student portal is locked for students. You can still see it because you are staff.
+              <Lock className="h-4 w-4 text-danger" aria-hidden="true" /> The Nest portal is locked for students. You can still see it because you are staff.
             </p>
           )}
           <AnnouncementList items={announcements} />

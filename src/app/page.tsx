@@ -51,7 +51,7 @@ const roles = [
   { icon: GraduationCap, title: 'Students', text: 'Join groups, track tasks and see every deadline in one place.' },
   { icon: ClipboardCheck, title: 'Coordinators', text: 'Set up course units, form groups and follow up on stragglers.' },
   { icon: UserCog, title: 'Lecturers', text: 'See your unit’s groups and students, and export rosters.' },
-  { icon: ShieldCheck, title: 'Administrators', text: 'Manage faculties, courses, semesters and the student portal.' },
+  { icon: ShieldCheck, title: 'Administrators', text: 'Manage faculties, courses, semesters and the Nest portal.' },
 ]
 
 export default function HomePage() {

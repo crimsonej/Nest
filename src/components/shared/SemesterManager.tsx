@@ -208,7 +208,7 @@ export function SemesterManager() {
         })
         .eq('id', true)
       fail(error)
-      toast.success(lock ? 'Student portal locked.' : 'Student portal is open again.')
+      toast.success(lock ? 'Nest portal locked for students.' : 'Nest portal is open again.')
       await refresh()
     })
 
@@ -258,7 +258,7 @@ export function SemesterManager() {
         fail(announceRes.error)
       }
 
-      toast.success(`${endTarget.name} ended${endOptions.lock ? ' and the student portal is locked' : ''}.`)
+      toast.success(`${endTarget.name} ended${endOptions.lock ? ' and the Nest portal is locked' : ''}.`)
       setEndTarget(null)
       await Promise.all([refresh(), loadAnnouncements()])
     })
@@ -439,7 +439,7 @@ export function SemesterManager() {
               {currentSemester ? semesterLabel(currentSemester) : 'No current semester'}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-text-secondary">
-              Close a semester, lock the student portal while you prepare the next one, then start the new semester. Returning students will be asked to confirm their name, registration number, course and course units.
+              Close a semester, lock the Nest portal for students while you prepare the next one, then start the new semester. Returning students will be asked to confirm their name, registration number, course and course units.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -450,7 +450,7 @@ export function SemesterManager() {
               )}
             >
               {locked ? <Lock className="h-4 w-4" aria-hidden="true" /> : <Unlock className="h-4 w-4" aria-hidden="true" />}
-              Student portal {locked ? 'locked' : 'open'}
+              Nest portal {locked ? 'locked' : 'open'}
             </span>
             <Link
               href={user?.role === 'admin' || user?.status === 'admin' ? '/admin/semester-report' : '/coordinator/semester-report'}
@@ -538,7 +538,7 @@ export function SemesterManager() {
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button variant="danger" onClick={() => saveLock(true)} loading={busy === 'lock'}>
-                <Lock className="h-4 w-4" aria-hidden="true" /> {locked ? 'Update lock' : 'Lock student portal'}
+                <Lock className="h-4 w-4" aria-hidden="true" /> {locked ? 'Update lock' : 'Lock Nest portal'}
               </Button>
               {locked && (
                 <Button variant="success" onClick={() => saveLock(false)} loading={busy === 'unlock'}>
@@ -913,7 +913,7 @@ export function SemesterManager() {
           </p>
           <label className="flex items-start gap-2.5 text-sm font-semibold text-text-primary">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={endOptions.lock} onChange={(event) => setEndOptions({ ...endOptions, lock: event.target.checked })} />
-            Lock the student portal
+            Lock the Nest portal for students
           </label>
           {endOptions.lock && (
             <div className="pl-6">
@@ -944,7 +944,7 @@ export function SemesterManager() {
           </p>
           <label className="flex items-start gap-2.5 text-sm font-semibold text-text-primary">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={unlockOnStart} onChange={(event) => setUnlockOnStart(event.target.checked)} />
-            Open the student portal now
+            Open the Nest portal now
           </label>
           <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
             <Button variant="ghost" onClick={() => setStartTarget(null)}>Cancel</Button>
