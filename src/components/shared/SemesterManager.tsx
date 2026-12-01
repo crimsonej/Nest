@@ -49,6 +49,19 @@ function toDateTimeLocal(date: string | null | undefined) {
   return date.length <= 10 ? `${date}T08:00` : date.slice(0, 16)
 }
 
+/** A stored timestamp as a value for a datetime-local field, in the viewer's own time zone. */
+function isoToLocalInput(value: string | null | undefined) {
+  if (!value) return ''
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+function formatDateTime(value: string) {
+  return new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+const emptyAnnouncement = { title: '', body: '', audience: 'students', tone: 'info', expires_at: '' }
+
 function statusBadge(semester: Semester) {
   if (semester.is_current && semester.status === 'ended') return <Badge variant="danger" dot>Ended · still current</Badge>
   if (semester.is_current) return <Badge variant="success" dot>Current</Badge>
@@ -78,7 +91,9 @@ export function SemesterManager() {
   const [importCourseworks, setImportCourseworks] = useState(false)
 
   // Announcement form
-  const [announcement, setAnnouncement] = useState({ title: '', body: '', audience: 'students', tone: 'info' })
+  const [announcement, setAnnouncement] = useState(emptyAnnouncement)
+  const [editAnnouncement, setEditAnnouncement] = useState<(typeof emptyAnnouncement & { id: string; is_active: boolean }) | null>(null)
+  const [deleteAnnouncementTarget, setDeleteAnnouncementTarget] = useState<Announcement | null>(null)
 
   // Confirmation dialogs
   const [endTarget, setEndTarget] = useState<Semester | null>(null)
@@ -236,6 +251,8 @@ export function SemesterManager() {
           audience: 'students',
           tone: 'warning',
           semester_id: endTarget.id,
+          // Stops showing by itself when the portal is due to reopen.
+          expires_at: endOptions.until ? new Date(endOptions.until).toISOString() : null,
           created_by: user?.id,
         })
         fail(announceRes.error)
@@ -286,12 +303,13 @@ export function SemesterManager() {
         body: announcement.body.trim(),
         audience: announcement.audience,
         tone: announcement.tone,
+        expires_at: announcement.expires_at ? new Date(announcement.expires_at).toISOString() : null,
         semester_id: currentSemester?.id || null,
         created_by: user?.id,
       })
       fail(error)
       toast.success('Announcement posted.')
-      setAnnouncement({ title: '', body: '', audience: 'students', tone: 'info' })
+      setAnnouncement(emptyAnnouncement)
       await loadAnnouncements()
     })
 
@@ -368,6 +386,37 @@ export function SemesterManager() {
       if (eventForm.id === deleteEvent.id) setEventForm(emptyEvent)
       setDeleteEvent(null)
       await reloadEvents()
+    })
+
+  const saveAnnouncementEdit = () =>
+    run('edit-announcement', async () => {
+      if (!editAnnouncement) return
+      if (!editAnnouncement.title.trim() || !editAnnouncement.body.trim()) throw new Error('Add a title and a message.')
+      const { error } = await supabase
+        .from('announcements')
+        .update({
+          title: editAnnouncement.title.trim(),
+          body: editAnnouncement.body.trim(),
+          audience: editAnnouncement.audience,
+          tone: editAnnouncement.tone,
+          is_active: editAnnouncement.is_active,
+          expires_at: editAnnouncement.expires_at ? new Date(editAnnouncement.expires_at).toISOString() : null,
+        })
+        .eq('id', editAnnouncement.id)
+      fail(error)
+      toast.success('Announcement updated.')
+      setEditAnnouncement(null)
+      await loadAnnouncements()
+    })
+
+  const confirmDeleteAnnouncement = () =>
+    run('delete-announcement', async () => {
+      if (!deleteAnnouncementTarget) return
+      const { error } = await supabase.from('announcements').delete().eq('id', deleteAnnouncementTarget.id)
+      fail(error)
+      toast.success('Announcement deleted.')
+      setDeleteAnnouncementTarget(null)
+      await loadAnnouncements()
     })
 
   const toggleAnnouncement = (item: Announcement) =>
@@ -691,6 +740,13 @@ export function SemesterManager() {
                 </select>
               </div>
             </div>
+            <Input
+              label="Show until (optional)"
+              type="datetime-local"
+              value={announcement.expires_at}
+              onChange={(event) => setAnnouncement({ ...announcement, expires_at: event.target.value })}
+              helperText="Leave empty to keep it up until you hide it."
+            />
             <Button onClick={postAnnouncement} loading={busy === 'announce'}>
               <Send className="h-4 w-4" aria-hidden="true" /> Post announcement
             </Button>
@@ -700,27 +756,113 @@ export function SemesterManager() {
               <EmptyState icon={Megaphone} title="No announcements yet" description="Anything you post appears here." />
             ) : (
               <ul className="space-y-2.5">
-                {announcements.map((item) => (
-                  <li key={item.id} className={cn('rounded-2xl border p-3.5', item.is_active ? 'border-border/80 bg-surface-hover/40' : 'border-dashed border-border/70 opacity-60')}>
-                    <div className="flex items-start justify-between gap-3">
+                {announcements.map((item) => {
+                  const expired = Boolean(item.expires_at && new Date(item.expires_at).getTime() <= Date.now())
+                  const live = item.is_active && !expired
+                  return (
+                  <li key={item.id} className={cn('rounded-2xl border p-3.5', live ? 'border-border/80 bg-surface-hover/40' : 'border-dashed border-border/70 opacity-70')}>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-text-primary">{item.title}</p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-text-primary">
+                          {item.title}
+                          {live ? <Badge variant="success" className="text-[10px]">Showing</Badge> : <Badge variant="secondary" className="text-[10px]">{expired ? 'Ended' : 'Hidden'}</Badge>}
+                        </p>
                         <p className="mt-0.5 line-clamp-2 text-xs text-text-secondary">{item.body}</p>
                         <p className="mt-1.5 text-[11px] text-text-muted">
                           {formatDate(item.created_at)} · {item.audience === 'staff' ? 'Staff' : item.audience === 'everyone' ? 'Everyone' : 'Students'}
+                          {' · '}
+                          {item.expires_at ? `${expired ? 'Ended' : 'Shows until'} ${formatDateTime(item.expires_at)}` : 'No end date'}
                         </p>
                       </div>
-                      <Button size="sm" variant="ghost" onClick={() => toggleAnnouncement(item)} loading={busy === `toggle-${item.id}`}>
-                        {item.is_active ? 'Hide' : 'Show'}
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => toggleAnnouncement(item)} loading={busy === `toggle-${item.id}`}>
+                          {item.is_active ? 'Hide' : 'Show'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Edit ${item.title}`}
+                          onClick={() =>
+                            setEditAnnouncement({
+                              id: item.id,
+                              title: item.title,
+                              body: item.body,
+                              audience: item.audience,
+                              tone: item.tone,
+                              is_active: item.is_active,
+                              expires_at: isoToLocalInput(item.expires_at),
+                            })
+                          }
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button size="sm" variant="ghost" aria-label={`Delete ${item.title}`} onClick={() => setDeleteAnnouncementTarget(item)}>
+                          <Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </div>
         </div>
       </section>
+
+      {/* Edit announcement dialog */}
+      <Modal isOpen={!!editAnnouncement} onClose={() => setEditAnnouncement(null)} title="Edit announcement" size="md">
+        {editAnnouncement && (
+          <div className="space-y-4">
+            <Input label="Title" value={editAnnouncement.title} onChange={(event) => setEditAnnouncement({ ...editAnnouncement, title: event.target.value })} />
+            <Textarea label="Message" rows={4} value={editAnnouncement.body} onChange={(event) => setEditAnnouncement({ ...editAnnouncement, body: event.target.value })} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="edit-announcement-audience" className="block text-sm font-semibold text-text-primary">Who sees it</label>
+                <select id="edit-announcement-audience" className={cn(fieldClasses, 'mt-1.5')} value={editAnnouncement.audience} onChange={(event) => setEditAnnouncement({ ...editAnnouncement, audience: event.target.value })}>
+                  <option value="students">Students</option>
+                  <option value="staff">Staff only</option>
+                  <option value="everyone">Everyone</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="edit-announcement-tone" className="block text-sm font-semibold text-text-primary">Style</label>
+                <select id="edit-announcement-tone" className={cn(fieldClasses, 'mt-1.5')} value={editAnnouncement.tone} onChange={(event) => setEditAnnouncement({ ...editAnnouncement, tone: event.target.value })}>
+                  <option value="info">Information</option>
+                  <option value="success">Good news</option>
+                  <option value="warning">Important</option>
+                </select>
+              </div>
+            </div>
+            <Input
+              label="Show until"
+              type="datetime-local"
+              value={editAnnouncement.expires_at}
+              onChange={(event) => setEditAnnouncement({ ...editAnnouncement, expires_at: event.target.value })}
+              helperText="Leave empty to keep it up until you hide it."
+            />
+            <label className="flex items-center gap-2 text-sm text-text-primary">
+              <input type="checkbox" className="h-4 w-4 accent-[var(--color-primary)]" checked={editAnnouncement.is_active} onChange={(event) => setEditAnnouncement({ ...editAnnouncement, is_active: event.target.checked })} />
+              Show this announcement
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={() => setEditAnnouncement(null)}>Cancel</Button>
+              <Button onClick={saveAnnouncementEdit} loading={busy === 'edit-announcement'}>Save</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Delete announcement dialog */}
+      <Modal isOpen={!!deleteAnnouncementTarget} onClose={() => setDeleteAnnouncementTarget(null)} title="Delete announcement?" size="sm">
+        <p className="text-sm text-text-secondary">
+          “{deleteAnnouncementTarget?.title}” will be removed for everyone. This cannot be undone. To take it down for now, use Hide instead.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setDeleteAnnouncementTarget(null)}>Cancel</Button>
+          <Button variant="danger" onClick={confirmDeleteAnnouncement} loading={busy === 'delete-announcement'}>Delete</Button>
+        </div>
+      </Modal>
 
       {/* Edit semester dialog */}
       <Modal isOpen={!!editTarget} onClose={() => setEditTarget(null)} title={editTarget ? `Edit ${semesterLabel(editTarget)}` : ''} size="md">
@@ -781,7 +923,7 @@ export function SemesterManager() {
           )}
           <label className="flex items-start gap-2.5 text-sm font-semibold text-text-primary">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={endOptions.announce} onChange={(event) => setEndOptions({ ...endOptions, announce: event.target.checked })} />
-            Tell students with an announcement
+            Tell students with an announcement{endOptions.until ? ' (it stops showing on the reopen date)' : ''}
           </label>
           <Textarea label="Message to students" rows={4} value={endOptions.message} onChange={(event) => setEndOptions({ ...endOptions, message: event.target.value })} />
           <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
