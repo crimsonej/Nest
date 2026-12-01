@@ -35,7 +35,8 @@ export const HELP_MAX_FILE_BYTES = 50 * 1024 * 1024
 
 /** Devices an article can be marked for. Articles with none apply to everyone. */
 export const HELP_PLATFORMS: { id: string; label: string; short: string }[] = [
-  { id: 'windows-11', label: 'Windows 11', short: 'Win 11' },
+  { id: 'windows-11-new', label: 'Windows 11 24H2 / 25H2', short: 'Win 11 24H2+' },
+  { id: 'windows-11-old', label: 'Windows 11 23H2 or older', short: 'Win 11 ≤23H2' },
   { id: 'windows-10', label: 'Windows 10', short: 'Win 10' },
   { id: 'windows-7-8', label: 'Windows 7 / 8.1', short: 'Win 7/8' },
   { id: 'mac-intel', label: 'MacBook (Intel, 2020 and older)', short: 'Mac Intel' },
@@ -45,7 +46,14 @@ export const HELP_PLATFORMS: { id: string; label: string; short: string }[] = [
 
 export const HELP_ICONS = ['book', 'flask', 'wrench', 'monitor', 'life-buoy', 'file'] as const
 
+/** Older articles were tagged just "windows-11"; they count for both Windows 11 groups. */
+export function articleMatchesPlatform(platforms: string[], platform: string) {
+  if (platforms.includes(platform)) return true
+  return platform.startsWith('windows-11') && platforms.includes('windows-11')
+}
+
 export function platformLabel(id: string, short = false) {
+  if (id === 'windows-11') return short ? 'Win 11' : 'Windows 11'
   const found = HELP_PLATFORMS.find((platform) => platform.id === id)
   return found ? (short ? found.short : found.label) : id
 }

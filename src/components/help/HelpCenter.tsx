@@ -20,6 +20,7 @@ import {
   Upload,
   Wrench,
 } from 'lucide-react'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
 import { Card } from '../ui/Card'
@@ -37,6 +38,7 @@ import {
   HELP_MAX_FILE_BYTES,
   HELP_PLATFORMS,
   platformLabel,
+  articleMatchesPlatform,
   type HelpArticle,
   type HelpFile,
   type HelpSection,
@@ -84,7 +86,21 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
   const [articles, setArticles] = useState<HelpArticle[]>([])
   const [loading, setLoading] = useState(true)
   const [activeId, setActiveId] = useState<string | null>(null)
-  const [platform, setPlatform] = useState('all')
+  const [platform, setPlatformState] = useState('all')
+  const reduceMotion = useReducedMotion()
+  // Remember the student's device between visits (only in this browser).
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('nest-help-device')
+      if (saved && (saved === 'all' || HELP_PLATFORMS.some((item) => item.id === saved))) setPlatformState(saved)
+    } catch {}
+  }, [])
+  const setPlatform = useCallback((value: string) => {
+    setPlatformState(value)
+    try {
+      window.localStorage.setItem('nest-help-device', value)
+    } catch {}
+  }, [])
   const [search, setSearch] = useState('')
   const [openArticle, setOpenArticle] = useState<string | null>(null)
   const [sectionForm, setSectionForm] = useState<SectionForm | null>(null)
@@ -150,7 +166,8 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
   // Searching looks across every section; otherwise show the chosen section.
   const visibleArticles = articles.filter((article) => {
     if (!query && article.section_id !== activeId) return false
-    if (platform !== 'all' && article.platforms.length > 0 && !article.platforms.includes(platform)) return false
+    // A device filter shows only articles written for that device.
+    if (platform !== 'all' && !articleMatchesPlatform(article.platforms, platform)) return false
     if (!query) return true
     return [article.title, article.summary, article.body, ...(article.files || []).map((file) => file.file_name)]
       .filter(Boolean)
@@ -364,7 +381,6 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
                       onClick={() => {
                         setActiveId(section.id)
                         setSearch('')
-                        setPlatform('all')
                       }}
                       aria-current={selected ? 'page' : undefined}
                       className={cn(
@@ -418,22 +434,55 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
             {sectionHasPlatforms && (
               <div>
                 <p className="mb-1.5 text-xs font-semibold text-text-muted">Show fixes for my device</p>
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by device">
-                  {[{ id: 'all', label: 'All devices' }, ...HELP_PLATFORMS].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={platform === item.id}
-                      onClick={() => setPlatform(item.id)}
-                      className={cn(
-                        'rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
-                        platform === item.id ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-text-primary'
-                      )}
-                    >
-                      {item.label}
+                <LayoutGroup id="help-device-filter">
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by device">
+                    {[{ id: 'all', label: 'All devices' }, ...HELP_PLATFORMS].map((item) => {
+                      const selected = platform === item.id
+                      return (
+                        <motion.button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setPlatform(item.id)}
+                          whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                          className={cn(
+                            'relative rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-200',
+                            selected ? 'border-primary text-white' : 'border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-text-primary'
+                          )}
+                        >
+                          {selected && (
+                            <motion.span
+                              layoutId="help-device-pill"
+                              className="absolute inset-0 rounded-full bg-primary shadow-md shadow-primary/25"
+                              transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }}
+                            />
+                          )}
+                          <span className="relative">{item.label}</span>
+                        </motion.button>
+                      )
+                    })}
+                  </div>
+                </LayoutGroup>
+                {platform !== 'all' && (
+                  <motion.p
+                    key={platform + visibleArticles.length}
+                    initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="mt-2 text-xs text-text-secondary"
+                  >
+                    Showing {visibleArticles.length} article{visibleArticles.length === 1 ? '' : 's'} for <strong className="text-text-primary">{HELP_PLATFORMS.find((item) => item.id === platform)?.label}</strong>
+                    {' · '}
+                    <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setPlatform('all')}>Show all</button>
+                  </motion.p>
+                )}
+                {platform.startsWith('windows-11') && titleLinks['find your exact windows version'] && (
+                  <p className="mt-1 text-xs text-text-muted">
+                    Not sure which Windows 11 you have?{' '}
+                    <button type="button" className="font-semibold text-primary hover:underline" onClick={() => { setPlatform('all'); openById(titleLinks['find your exact windows version']) }}>
+                      Check your version
                     </button>
-                  ))}
-                </div>
+                  </p>
+                )}
               </div>
             )}
 
@@ -447,9 +496,12 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
                 />
               </Card>
             ) : (
-              <ul className="space-y-3">
-                {visibleArticles.map((article) => (
+              <motion.ul layout={!reduceMotion} className="space-y-3">
+                <AnimatePresence initial={false}>
+                {visibleArticles.map((article, index) => (
                   <ArticleCard
+                    reduceMotion={Boolean(reduceMotion)}
+                    index={index}
                     key={article.id}
                     article={article}
                     sectionTitle={query ? sections.find((section) => section.id === article.section_id)?.title : undefined}
@@ -477,7 +529,8 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
                     onOpenArticle={openById}
                   />
                 ))}
-              </ul>
+                </AnimatePresence>
+              </motion.ul>
             )}
           </section>
         </div>
@@ -607,6 +660,8 @@ function ArticleCard({
   onDeleteFile,
   titleLinks,
   onOpenArticle,
+  reduceMotion,
+  index,
 }: {
   article: HelpArticle
   sectionTitle?: string
@@ -621,13 +676,23 @@ function ArticleCard({
   onDeleteFile: (file: HelpFile) => void
   titleLinks: Record<string, string>
   onOpenArticle: (id: string) => void
+  reduceMotion: boolean
+  index: number
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const files = article.files || []
   const panelId = `help-article-${article.id}`
 
   return (
-    <li id={`help-card-${article.id}`} className="scroll-mt-24">
+    <motion.li
+      id={`help-card-${article.id}`}
+      className="scroll-mt-24"
+      layout={reduceMotion ? false : 'position'}
+      initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
+      transition={{ duration: 0.25, ease: 'easeOut', delay: reduceMotion ? 0 : Math.min(index, 8) * 0.03 }}
+    >
       <Card className={cn('overflow-hidden', !article.is_published && 'border-dashed opacity-80')}>
         <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={panelId} className="flex w-full items-start gap-3 px-4 py-4 text-left sm:px-5">
           <div className="min-w-0 flex-1">
@@ -653,7 +718,16 @@ function ArticleCard({
           <ChevronDown className={cn('mt-1 h-5 w-5 shrink-0 text-text-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />
         </button>
 
+        <AnimatePresence initial={false}>
         {open && (
+          <motion.div
+            key="panel"
+            initial={reduceMotion ? false : { height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.25, ease: [0.4, 0, 0.2, 1] }}
+            className="overflow-hidden"
+          >
           <div id={panelId} className="space-y-4 border-t border-border px-4 py-4 sm:px-5">
             {files.length > 0 && (
               <div>
@@ -709,8 +783,10 @@ function ArticleCard({
               </div>
             )}
           </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </Card>
-    </li>
+    </motion.li>
   )
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { platformLabel } from '@/lib/help'
 import { buildSystemPrompt, chatComplete, getAssistantConfig, recordUsage, usageToday, type ChatMessage } from '@/lib/ai/server'
 
 export const runtime = 'edge'
@@ -149,7 +150,7 @@ export async function POST(request: Request) {
             "Nest has a Help page with lab guides and set-up fixes (for example installing Huawei eNSP). Helping students find and follow these articles is part of your role, even when it is not about the question bank.",
             'When an article answers the question: give the key steps briefly in your own words, then link to it using the exact markdown link shown, e.g. "Full steps: [Title](link)". Only use links from this list, never invent one. If the device matters (Windows 11, Windows 10, Mac with an Intel or Apple chip, Linux), ask which device they have or cover the right one. Base set-up advice only on these articles; if none fits, say so and suggest asking their coordinator.',
             'All Help articles:',
-            ...rows.map((row) => `- ${link(row)} (${row.section?.title}${row.platforms.length ? `; for ${row.platforms.join(', ')}` : ''})${row.summary ? `: ${row.summary}` : ''}`),
+            ...rows.map((row) => `- ${link(row)} (${row.section?.title}${row.platforms.length ? `; for ${row.platforms.map((item) => platformLabel(item)).join(', ')}` : ''})${row.summary ? `: ${row.summary}` : ''}`),
             ...(relevant.length
               ? ['', 'Most relevant articles in full:', ...relevant.map((row) => `### ${row.title}\nLink: ${link(row)}\n${row.body.slice(0, 6000)}`)]
               : []),
