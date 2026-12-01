@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 
 export const runtime = 'edge'
 
@@ -12,7 +12,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Code and name are required' }, { status: 400 })
     }
 
-    const supabase = createAdminClient()
+    // Acts as the signed-in user, so the database's faculty rules decide what is allowed.
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 })
     const insertData = {
       code,
       name,
@@ -49,7 +52,10 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: 'Course unit id is required' }, { status: 400 })
     }
 
-    const supabase = createAdminClient()
+    // Acts as the signed-in user, so the database's faculty rules decide what is allowed.
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 })
     const updateData = {
       code,
       name,
@@ -86,7 +92,10 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: 'Course unit id parameter is required' }, { status: 400 })
     }
 
-    const supabase = createAdminClient()
+    // Acts as the signed-in user, so the database's faculty rules decide what is allowed.
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 })
     const { error } = await supabase.from('course_units').delete().eq('id', id)
     if (error) {
       console.error('Error in DELETE /api/coordinator/course-units:', error)

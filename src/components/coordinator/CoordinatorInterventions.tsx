@@ -38,19 +38,25 @@ export function CoordinatorInterventions() {
   async function fetchData() {
     setLoading(true)
     try {
-      const [unassignedRes, groupsRes, courseworksRes] = await Promise.all([
-        supabase.from('unassigned_students').select('*'),
+      // One row per student per group coursework they still need a group for, limited to the
+      // units this person may run (their faculty's own and shared units).
+      const [unassignedRes, groupsRes, courseworksRes, scopeRes] = await Promise.all([
+        supabase.rpc('nest_students_missing_groups'),
         supabase.from('groups').select(`
           *,
-          coursework:courseworks(id, title, course_unit:course_units(code)),
+          coursework:courseworks(id, title, course_unit_id, course_unit:course_units(code)),
           members:group_members(count)
         `).in('status', ['forming', 'active']),
-        supabase.from('courseworks').select('id, title, course_unit:course_units(code)').eq('is_published', true),
+        supabase.from('courseworks').select('id, title, course_unit_id, course_unit:course_units(code)'),
+        supabase.rpc('nest_my_scope'),
       ])
+      const scope = scopeRes.data as { is_admin: boolean; unit_ids: string[] } | null
+      const allowed = new Set(scope?.unit_ids || [])
+      const inScope = (unitId?: string | null) => Boolean(scope?.is_admin) || (Boolean(unitId) && allowed.has(unitId as string))
 
-      setUnassignedStudents(unassignedRes.data || [])
-      setGroups(groupsRes.data || [])
-      setCourseworks(courseworksRes.data || [])
+      setUnassignedStudents((unassignedRes.data as any[]) || [])
+      setGroups((groupsRes.data || []).filter((group: any) => inScope(group.coursework?.course_unit_id)))
+      setCourseworks((courseworksRes.data || []).filter((cw: any) => inScope(cw.course_unit_id)))
     } catch (error) {
       console.error('Error fetching data:', error)
     } finally {
@@ -76,8 +82,9 @@ export function CoordinatorInterventions() {
       const shuffledStudents = [...unassignedStudents].sort(() => Math.random() - 0.5)
       
       for (const student of shuffledStudents) {
-        const group = availableGroups.find(g => (g.members?.[0]?.count || 1) < g.max_members)
-        if (!group) break
+        // Only a group in the same coursework the student is missing a group for.
+        const group = availableGroups.find(g => g.coursework_id === student.coursework_id && (g.members?.[0]?.count || 1) < g.max_members)
+        if (!group) continue
 
         const { error } = await supabase.from('group_members').insert({
           group_id: group.id,
@@ -115,6 +122,10 @@ export function CoordinatorInterventions() {
 
   const handleAssign = async () => {
     if (!selectedStudent || !selectedGroup) return
+    if (selectedStudent.coursework_id && selectedGroup.coursework_id !== selectedStudent.coursework_id) {
+      toast.error('Pick a group from the same coursework the student needs a group for.')
+      return
+    }
     
     setAssignLoading(true)
     try {
@@ -146,9 +157,10 @@ export function CoordinatorInterventions() {
   }
 
   const filteredStudents = unassignedStudents.filter((s) => 
-    s.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.student_registration_number.toLowerCase().includes(searchQuery.toLowerCase())
+    (s.full_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.student_registration_number || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.course_unit_code || '').toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   const filteredGroups = groups.filter((g) => {
@@ -201,21 +213,22 @@ export function CoordinatorInterventions() {
                 ))}
               </div>
             ) : filteredStudents.length === 0 ? (
-              <p className="text-text-muted text-center py-8">All students are assigned to groups</p>
+              <p className="text-text-muted text-center py-8">Every student has a group in each group coursework</p>
             ) : (
               <div className="space-y-2 max-h-96 overflow-y-auto">
                 {filteredStudents.map((student) => (
-                  <div key={student.id} className="flex items-center justify-between p-3 rounded-lg hover:bg-surface-hover transition-colors">
+                  <div key={`${student.id}-${student.coursework_id}`} className="flex items-center justify-between p-3 rounded-lg hover:bg-surface-hover transition-colors">
                     <div className="flex items-center gap-3">
                       <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
                         <AlertCircle className="h-4 w-4 text-warning" />
                       </div>
                       <div>
                         <p className="font-medium text-text-primary">{student.full_name}</p>
-                        <p className="text-sm text-text-muted">{student.course} • {student.student_registration_number}</p>
+                        <p className="text-sm text-text-muted">{student.student_registration_number}</p>
+                        <p className="text-xs font-semibold text-warning">Needs a group: {student.course_unit_code} · {student.coursework_title}</p>
                       </div>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => { setSelectedStudent(student); setAssignModalOpen(true); }}>
+                    <Button variant="outline" size="sm" onClick={() => { setSelectedStudent(student); setCourseworkFilter(student.coursework_id); }}>
                       Assign
                     </Button>
                   </div>

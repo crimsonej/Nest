@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { getStaffContext } from '@/lib/staff-context'
 import { parseCSV } from '@/lib/utils'
 import { validateRegistrationNumber } from '@/lib/university-config'
 
@@ -12,12 +13,8 @@ export async function POST(request: Request) {
     const { data: { user } } = await authClient.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
 
-    const { data: profile, error: profileError } = await authClient
-      .from('users')
-      .select('role, university')
-      .eq('id', user.id)
-      .single()
-    if (profileError || !profile || !['coordinator', 'lecturer'].includes(profile.role)) {
+    const profile = await getStaffContext(authClient)
+    if (!profile || !(profile.isCoordinator || profile.isLecturer)) {
       return NextResponse.json({ error: 'Coordinator access required' }, { status: 403 })
     }
 

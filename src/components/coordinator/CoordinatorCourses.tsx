@@ -56,17 +56,18 @@ export function CoordinatorCourses() {
     try {
       const [coursesRes, studentsRes] = await Promise.all([
         supabase.from('courses').select('*, faculty:faculties(id, code, name)').order('name'),
-        supabase.from('users').select('id, course, faculty_id'),
+        supabase.from('users').select('id, role, status, course, course_id, faculty_id'),
       ])
 
       if (coursesRes.error) throw coursesRes.error
 
       const rawCourses = coursesRes.data || []
-      const rawStudents = (studentsRes.data || []).filter((s: any) => s.role === 'student' || s.status === 'normal' || s.status === 'selected_coordinator')
+      const rawStudents = (studentsRes.data || []).filter((s: any) => s.role === 'student' && !['coordinator', 'admin'].includes(s.status || ''))
 
       const counts: Record<string, number> = {}
       rawCourses.forEach((c: any) => {
         const count = rawStudents.filter((s: any) => {
+          if (s.course_id) return s.course_id === c.id
           if (!s.course) return false
           const sc = s.course.toLowerCase().trim()
           return sc === c.code?.toLowerCase().trim() || sc === c.name?.toLowerCase().trim()
@@ -194,6 +195,8 @@ export function CoordinatorCourses() {
   }
 
   const filteredCourses = courses.filter((course) => {
+    // Coordinators work with their own faculty's courses; admins see every faculty.
+    if (!isAdmin && userFacultyId && course.faculty_id !== userFacultyId) return false
     const matchesSearch = `${course.code} ${course.name}`.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' && course.is_active) || (statusFilter === 'inactive' && !course.is_active)
     return matchesSearch && matchesStatus

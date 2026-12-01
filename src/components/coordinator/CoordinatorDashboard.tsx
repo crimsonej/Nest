@@ -67,15 +67,16 @@ export function CoordinatorDashboard() {
     supabase.rpc('coordinator_dashboard').then(({ data, error }) => {
       if (error || !data) return loadSeparately()
       const m = data.metrics
-      const totalStudents = Number(m.totalStudents) || 0
-      const grouped = Number(m.groupedStudents) || 0
+      // Figures are worked out in the database, scoped to this coordinator's faculty.
+      // Formation rate: of every place a student needs in a group coursework, how many are filled.
+      // Unassigned: students still missing a group in at least one group coursework.
       const nextMetrics = {
         activeCourseUnits: Number(m.activeCourseUnits) || 0,
         totalCourses: Number(m.totalCourses) || 0,
-        totalStudents,
+        totalStudents: Number(m.totalStudents) || 0,
         totalGroups: Number(m.totalGroups) || 0,
-        groupFormationRate: totalStudents > 0 ? Math.round((grouped / totalStudents) * 100) : 0,
-        unassignedStudents: totalStudents - grouped,
+        groupFormationRate: Number(m.formationRate) || 0,
+        unassignedStudents: Number(m.unassignedStudents) || 0,
         pendingJoinRequests: Number(m.pendingJoinRequests) || 0,
       }
       setMetrics(nextMetrics)
@@ -297,7 +298,7 @@ export function CoordinatorDashboard() {
         <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
           <MetricCard title="Active Groups" value={formatNumber(metrics.totalGroups)} icon={<Target className="h-6 w-6" />} color="warning" href="/coordinator/groups" />
           <MetricCard title="Formation Rate" value={`${metrics.groupFormationRate}%`} icon={<TrendingUp className="h-6 w-6" />} color="primary" />
-          <MetricCard title="Unassigned Students" value={formatNumber(metrics.unassignedStudents)} icon={<AlertCircle className="h-6 w-6" />} color="danger" href="/coordinator/students?status=orphan" />
+          <MetricCard title="Missing a group" value={formatNumber(metrics.unassignedStudents)} icon={<AlertCircle className="h-6 w-6" />} color="danger" href="/coordinator/students?status=orphan" />
           <MetricCard title="Pending Requests" value={formatNumber(metrics.pendingJoinRequests)} icon={<UserPlus className="h-6 w-6" />} color="warning" href="/coordinator/groups" />
         </div>
       </motion.section>
@@ -354,12 +355,12 @@ export function CoordinatorDashboard() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between px-6 py-4">
-            <CardTitle>Unassigned Students</CardTitle>
-            <Badge variant="danger">{unassignedStudents.length}</Badge>
+            <CardTitle>Missing a group</CardTitle>
+            <Badge variant="danger">{Math.max(metrics.unassignedStudents, unassignedStudents.length)}</Badge>
           </CardHeader>
           <CardContent className="px-6 py-4">
             {unassignedStudents.length === 0 ? (
-              <EmptyState icon={CheckCircle2} title="Everyone has a group" description="All students are currently assigned to a group." />
+              <EmptyState icon={CheckCircle2} title="Everyone has a group" description="Every student has a group in each group coursework they are enrolled in." />
             ) : (
               <div className="space-y-2.5 max-h-96 overflow-y-auto scrollbar-thin">
                 {unassignedStudents.slice(0, 10).map((student) => (
@@ -376,12 +377,12 @@ export function CoordinatorDashboard() {
                       </div>
                     </div>
                     <Badge variant="warning" dot>
-                      Unassigned
+                      Needs a group
                     </Badge>
                   </div>
                 ))}
-                {unassignedStudents.length > 10 && (
-                  <p className="text-xs text-text-muted text-center mt-2 font-medium">+{unassignedStudents.length - 10} more students</p>
+                {metrics.unassignedStudents > unassignedStudents.length && (
+                  <p className="text-xs text-text-muted text-center mt-2 font-medium">+{metrics.unassignedStudents - unassignedStudents.length} more students</p>
                 )}
               </div>
             )}

@@ -134,20 +134,29 @@ export function CoordinatorReports() {
         supabase.from('student_course_units').select('id, user_id, course_unit_id, status, course_unit:course_units(code, name)').eq('status', 'active'),
       ])
 
-      const rawUsers = studentsRes.data || []
-      const allStudents = rawUsers.filter((student: any) => {
-        if (student.role === 'admin' || student.role === 'coordinator') {
-          return student.status === 'selected_coordinator' || Boolean(student.student_registration_number)
-        }
-        return true
-      })
+      // Limit the report to this coordinator's faculty: its courses, its own and shared units
+      // (admins see the whole university).
+      const { data: scopeData } = await supabase.rpc('nest_my_scope')
+      const scope = scopeData as { is_admin: boolean; faculty_id: string | null; course_ids: string[]; unit_ids: string[] } | null
+      const isAdminScope = Boolean(scope?.is_admin)
+      const allowedUnits = new Set(scope?.unit_ids || [])
+      const allowedCourses = new Set(scope?.course_ids || [])
+      const unitInScope = (unitId?: string | null) => isAdminScope || (Boolean(unitId) && allowedUnits.has(unitId as string))
 
-      const allGroups = groupsRes.data || []
-      const allMembers = groupMembersRes.data || []
-      const allCourseUnits = courseUnitsRes.data || []
-      const allCourses = coursesRes.data || []
-      const allCourseworks = courseworksRes.data || []
-      const allEnrollments = enrollmentsRes.data || []
+      const rawUsers = studentsRes.data || []
+      // Students only: not lecturers, admins or coordinators (coordinators may be stored as students).
+      const allStudents = rawUsers.filter((student: any) =>
+        student.role === 'student' && !['coordinator', 'admin'].includes(student.status || '') &&
+        (isAdminScope || !scope?.faculty_id || student.faculty_id === scope.faculty_id)
+      )
+
+      const allGroups = (groupsRes.data || []).filter((group: any) => unitInScope(group.coursework?.course_unit_id))
+      const scopedGroupIds = new Set(allGroups.map((group: any) => group.id))
+      const allMembers = (groupMembersRes.data || []).filter((member: any) => scopedGroupIds.has(member.group_id))
+      const allCourseUnits = (courseUnitsRes.data || []).filter((unit: any) => unitInScope(unit.id))
+      const allCourses = (coursesRes.data || []).filter((course: any) => isAdminScope || allowedCourses.has(course.id))
+      const allCourseworks = (courseworksRes.data || []).filter((cw: any) => unitInScope(cw.course_unit_id))
+      const allEnrollments = (enrollmentsRes.data || []).filter((row: any) => unitInScope(row.course_unit_id))
 
       const memberUserIds = new Set(allMembers.map((member: any) => member.user_id))
       const orphanStudents = allStudents.filter((student: any) => !memberUserIds.has(student.id))

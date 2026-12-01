@@ -29,6 +29,7 @@ import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
 import { Textarea } from '../ui/Textarea'
 import { useAuth } from '@/hooks/useAuth'
+import { useFacultyScope } from '@/hooks/useFacultyScope'
 import { createClient } from '@/lib/supabase/client'
 import { formatDate } from '@/lib/utils'
 import { courseworkSchema } from '@/lib/validators'
@@ -56,6 +57,7 @@ const submissionModeLabels: Record<string, string> = {
 export function CoordinatorCoursework() {
   const toast = useToast()
   const { user } = useAuth()
+  const scope = useFacultyScope()
   const supabase = createClient()
   const [courseworks, setCourseworks] = useState<any[]>([])
   const [courseUnits, setCourseUnits] = useState<any[]>([])
@@ -93,20 +95,12 @@ export function CoordinatorCoursework() {
 
   async function fetchCourseUnits() {
     if (!user?.id) return
-    let { data } = await supabase
+    // Which of these the coordinator may use is decided by their faculty (see useFacultyScope).
+    const { data } = await supabase
       .from('course_units')
       .select('id, code, name')
-      .eq('coordinator_id', user.id)
       .eq('is_active', true)
-
-    if (!data || data.length === 0) {
-      const fallback = await supabase
-        .from('course_units')
-        .select('id, code, name')
-        .eq('is_active', true)
-        .order('code', { ascending: true })
-      data = fallback.data
-    }
+      .order('code', { ascending: true })
     setCourseUnits(data || [])
   }
 
@@ -122,10 +116,9 @@ export function CoordinatorCoursework() {
         .from('courseworks')
         .select(`
           *,
-          course_unit:course_units!inner(code, name, coordinator_id),
+          course_unit:course_units(code, name),
           groups:groups(count)
         `)
-        .eq('course_unit.coordinator_id', user.id)
         .order('created_at', { ascending: false })
 
       if (error) {
@@ -276,7 +269,12 @@ export function CoordinatorCoursework() {
     await fetchCourseworks()
   }
 
+  // Coursework can be created only in units the coordinator's faculty owns.
+  const editableUnits = courseUnits.filter((cu) => scope.canEditUnit(cu.id))
+
   const filteredCourseworks = courseworks.filter((cw) => {
+    // Own faculty's units plus units shared with it.
+    if (!scope.loading && !scope.canRunUnit(cw.course_unit_id)) return false
     const matchesSearch = `${cw.title || ''} ${cw.course_unit?.code || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesType = typeFilter === 'all' || cw.type === typeFilter
     const matchesStatus = statusFilter === 'all' ||
@@ -325,12 +323,18 @@ export function CoordinatorCoursework() {
       header: 'Actions',
       render: (row: any) => (
         <div className="flex items-center justify-center gap-1">
-          <Button variant="ghost" size="sm" onClick={() => handleEdit(row)}>
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => handleDelete(row.id)}>
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+          {scope.canEditUnit(row.course_unit_id) ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => handleEdit(row)} aria-label="Edit coursework">
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => handleDelete(row.id)} aria-label="Delete coursework">
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          ) : (
+            <Badge variant="secondary">Shared</Badge>
+          )}
         </div>
       ),
     },
@@ -461,6 +465,7 @@ export function CoordinatorCoursework() {
                     </div>
                   </div>
 
+                  {scope.canEditUnit(cw.course_unit_id) ? (
                   <div className="flex items-center justify-between pt-2">
                     <Button
                       variant={cw.is_published ? 'outline' : 'primary'}
@@ -470,14 +475,17 @@ export function CoordinatorCoursework() {
                       {cw.is_published ? 'Unpublish' : 'Publish Now'}
                     </Button>
                     <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => handleEdit(cw)}>
+                      <Button variant="ghost" size="sm" onClick={() => handleEdit(cw)} aria-label="Edit coursework">
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(cw.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(cw.id)} aria-label="Delete coursework">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </div>
+                  ) : (
+                    <p className="pt-2 text-xs text-text-muted">Shared unit: the owning faculty manages this coursework.</p>
+                  )}
                 </CardContent>
               </Card>
             ))
@@ -498,7 +506,7 @@ export function CoordinatorCoursework() {
           <Select
             label="Course unit"
             error={form.formState.errors.courseUnitId?.message}
-            options={courseUnits.map((cu) => ({ value: cu.id, label: `${cu.code} - ${cu.name}` }))}
+            options={editableUnits.map((cu) => ({ value: cu.id, label: `${cu.code} - ${cu.name}` }))}
             placeholder="Select course unit"
             value={form.watch('courseUnitId')}
             onChange={(value) => form.setValue('courseUnitId', value, { shouldValidate: true })}

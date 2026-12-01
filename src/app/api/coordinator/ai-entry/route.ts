@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { getStaffContext } from '@/lib/staff-context'
 import { validateRegNumber } from '@/lib/local-data'
 import { buildSystemPrompt, chatComplete, getAssistantConfig } from '@/lib/ai/server'
 
@@ -156,20 +157,18 @@ export async function POST(request: Request) {
     const provider = useSaved ? saved!.provider : requestedProvider || process.env.CRIMSON_DEFAULT_PROVIDER || 'gemini'
     const apiKey = useSaved ? saved!.apiKey! : requestedApiKey || (provider === 'gemini' ? process.env.GEMINI_API_KEY : undefined)
     const model = useSaved ? saved!.model : requestedModel || (provider === 'gemini' ? process.env.CRIMSON_DEFAULT_MODEL || 'gemini-2.5-flash' : undefined)
-    let authenticatedCoordinatorId: string | null = null
+  let importerFacultyId: string | null = null
+  let authenticatedCoordinatorId: string | null = null
 
     const authClient = await createClient()
     const { data: { user: coordinator } } = await authClient.auth.getUser()
     if (!coordinator) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 })
-    const { data: coordinatorProfile } = await authClient
-      .from('users')
-      .select('id, role')
-      .eq('id', coordinator.id)
-      .single()
-    if (!coordinatorProfile || !['coordinator', 'lecturer'].includes(coordinatorProfile.role)) {
+    const coordinatorProfile = await getStaffContext(authClient)
+    if (!coordinatorProfile || !(coordinatorProfile.isCoordinator || coordinatorProfile.isLecturer)) {
       return NextResponse.json({ error: 'Coordinator access required.' }, { status: 403 })
     }
     authenticatedCoordinatorId = coordinatorProfile.id
+    importerFacultyId = coordinatorProfile.facultyId
 
     if (action === 'models') {
       if (!apiKey || !provider) return NextResponse.json({ error: 'Provider and API key are required.' }, { status: 400 })
@@ -382,6 +381,8 @@ export async function POST(request: Request) {
           student_registration_number: registrationNumber,
           faculty: row.faculty || 'Faculty of Computing',
           course: row.course || 'BSc Computer Science',
+          // New students join the importing coordinator's faculty.
+          ...(importerFacultyId ? { faculty_id: importerFacultyId } : {}),
           status: 'normal',
         }
         const { data: existingProfile } = await supabase

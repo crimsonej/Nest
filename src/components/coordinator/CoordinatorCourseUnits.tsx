@@ -11,6 +11,7 @@ import { Badge } from '../ui/Badge'
 import { Modal } from '../ui/Modal'
 import { Checkbox } from '../ui/Checkbox'
 import { useAuth } from '@/hooks/useAuth'
+import { useFacultyScope } from '@/hooks/useFacultyScope'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
 import { WorkspaceLabel } from '@/components/shared/WorkspaceLabel'
@@ -18,6 +19,7 @@ import { WorkspaceLabel } from '@/components/shared/WorkspaceLabel'
 export function CoordinatorCourseUnits() {
   const toast = useToast()
   const { user } = useAuth()
+  const scope = useFacultyScope()
   const supabase = createClient()
   const [courseUnits, setCourseUnits] = useState<any[]>([])
   const [courses, setCourses] = useState<any[]>([])
@@ -48,6 +50,9 @@ export function CoordinatorCourseUnits() {
     const { data, error } = await supabase.from('courses').select('id, code, name').eq('is_active', true).order('name')
     if (!error) setCourses(data || [])
   }
+
+  // New or moved units can only go under the coordinator's own faculty's courses.
+  const courseChoices = courses.filter((course) => scope.loading || scope.canEditCourse(course.id))
 
   async function fetchCourseUnits() {
     setLoading(true)
@@ -165,11 +170,13 @@ export function CoordinatorCourseUnits() {
 
   const filteredCourseUnits = useMemo(() => {
     return courseUnits.filter((courseUnit) => {
+      // Own faculty's units plus units shared with it (admins see all).
+      if (!scope.loading && !scope.canRunUnit(courseUnit.id)) return false
       const matchesSearch = `${courseUnit.code} ${courseUnit.name} ${courseUnit.course?.name || ''}`.toLowerCase().includes(searchQuery.toLowerCase())
       const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' && courseUnit.is_active) || (statusFilter === 'inactive' && !courseUnit.is_active)
       return matchesSearch && matchesStatus
     })
-  }, [courseUnits, searchQuery, statusFilter])
+  }, [courseUnits, searchQuery, statusFilter, scope])
 
   return (
     <div className="space-y-6">
@@ -277,13 +284,19 @@ export function CoordinatorCourseUnits() {
                     {courseUnit.description || 'No description provided for this course unit.'}
                   </p>
 
-                  <div className="flex justify-end gap-2 pt-2">
-                    <Button variant="ghost" size="sm" onClick={() => openEditModal(courseUnit)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleDelete(courseUnit.id)}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    {scope.canEditUnit(courseUnit.id) ? (
+                      <>
+                        <Button variant="ghost" size="sm" onClick={() => openEditModal(courseUnit)} aria-label={`Edit ${courseUnit.code}`}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(courseUnit.id)} aria-label={`Delete ${courseUnit.code}`}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    ) : (
+                      <Badge variant="secondary">Shared with your faculty</Badge>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -321,12 +334,18 @@ export function CoordinatorCourseUnits() {
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex justify-end gap-1.5">
-                        <Button variant="ghost" size="sm" onClick={() => openEditModal(courseUnit)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleDelete(courseUnit.id)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {scope.canEditUnit(courseUnit.id) ? (
+                          <>
+                            <Button variant="ghost" size="sm" onClick={() => openEditModal(courseUnit)} aria-label={`Edit ${courseUnit.code}`}>
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => handleDelete(courseUnit.id)} aria-label={`Delete ${courseUnit.code}`}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <Badge variant="secondary">Shared</Badge>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -350,7 +369,7 @@ export function CoordinatorCourseUnits() {
         <div className="space-y-4">
           <Select
             label="Course"
-            options={courses.map((course) => ({ value: course.id, label: `${course.code} - ${course.name}` }))}
+            options={courseChoices.map((course) => ({ value: course.id, label: `${course.code} - ${course.name}` }))}
             placeholder="Select course"
             value={formValues.courseId}
             onChange={(value) => setFormValues((prev) => ({ ...prev, courseId: value }))}

@@ -86,14 +86,20 @@ export function CoordinatorGroups() {
         supabase.from('selected_coordinators').select('*'),
         supabase.from('courseworks').select('id, title, course_unit_id, min_group_size, max_group_size, allow_self_formation, lock_at, course_unit:course_units(code, name)').order('created_at', { ascending: false }),
       ])
+      // Only the units this person may run: their faculty's own and shared units (admins: all).
+      const { data: scopeData } = await supabase.rpc('nest_my_scope')
+      const scope = scopeData as { is_admin: boolean; unit_ids: string[] } | null
+      const allowedUnits = new Set(scope?.unit_ids || [])
+      const inScope = (unitId?: string | null) => Boolean(scope?.is_admin) || (Boolean(unitId) && allowedUnits.has(unitId as string))
 
-      const units = unitsRes.data || []
+      const units = (unitsRes.data || []).filter((unit: any) => inScope(unit.id))
       const unitStudents = usersRes.data || []
-      const activeEnrollments = enrollmentsRes.data || []
-      const groupRows = groupsRes.data || []
-      const memberRows = membersRes.data || []
-      const scRows = scRes.data || []
-      const courseworksRows = courseworksRes.data || []
+      const activeEnrollments = (enrollmentsRes.data || []).filter((row: any) => inScope(row.course_unit_id))
+      const groupRows = (groupsRes.data || []).filter((group: any) => inScope(group.coursework?.course_unit_id))
+      const groupIds = new Set(groupRows.map((group: any) => group.id))
+      const memberRows = (membersRes.data || []).filter((member: any) => groupIds.has(member.group_id))
+      const scRows = (scRes.data || []).filter((row: any) => inScope(row.course_unit_id))
+      const courseworksRows = (courseworksRes.data || []).filter((cw: any) => inScope(cw.course_unit_id))
 
       setCourseUnits(units)
       setStudents(unitStudents)

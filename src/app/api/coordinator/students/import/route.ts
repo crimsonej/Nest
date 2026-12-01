@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { getStaffContext } from '@/lib/staff-context'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { validateRegistrationNumber } from '@/lib/university-config'
@@ -22,13 +23,8 @@ export async function POST(request: Request) {
     const { data: { user: authUser } } = await authClient.auth.getUser()
     if (!authUser) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
 
-    const { data: coordinator, error: coordinatorError } = await authClient
-      .from('users')
-      .select('role, university')
-      .eq('id', authUser.id)
-      .maybeSingle()
-
-    if (coordinatorError || !coordinator || !['coordinator', 'lecturer'].includes(coordinator.role)) {
+    const coordinator = await getStaffContext(authClient)
+    if (!coordinator || !(coordinator.isCoordinator || coordinator.isLecturer)) {
       return NextResponse.json({ error: 'Coordinator access required' }, { status: 403 })
     }
 
@@ -83,6 +79,8 @@ export async function POST(request: Request) {
           whatsapp_phone: row.whatsapp_phone || null,
           faculty: row.faculty || null,
           course: row.course || null,
+          // New students join the importing coordinator's faculty (admins can move them later).
+          faculty_id: coordinator.facultyId,
           status: 'normal',
         }
         const { data: inserted, error: profileError } = await admin.from('users').insert(profile).select().single()

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { readScreenCache, screenKey, writeScreenCache } from '@/lib/screen-cache'
-import { BookOpen, Building2, GraduationCap, Layers3, ShieldCheck, ArrowRight, UserCog } from 'lucide-react'
+import { BookOpen, Building2, GraduationCap, Layers3, ShieldCheck, ArrowRight, UserCog, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/Card'
@@ -18,7 +18,7 @@ export function AdminDashboard() {
   const { user, loading: authLoading } = useAuth()
   const supabase = createClient()
   const [rows, setRows] = useState<any[]>([])
-  const [totals, setTotals] = useState({ faculties: 0, courses: 0, units: 0, students: 0 })
+  const [totals, setTotals] = useState({ faculties: 0, courses: 0, units: 0, students: 0, noFaculty: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const reducedMotion = useReducedMotion()
@@ -45,22 +45,34 @@ export function AdminDashboard() {
   async function loadOverview() {
     setError('')
     try {
-      const [faculties, courses, units, students] = await Promise.all([
+      const [faculties, courses, units, students, shared] = await Promise.all([
         supabase.from('faculties').select('id, code, name').eq('is_active', true).order('name'),
         supabase.from('courses').select('id, faculty_id').eq('is_active', true),
         supabase.from('course_units').select('id, course_id').eq('is_active', true),
-        supabase.from('users').select('id, faculty_id, faculty').eq('role', 'student'),
+        supabase.from('users').select('id, faculty_id, status').eq('role', 'student'),
+        supabase.from('course_unit_faculties').select('course_unit_id, faculty_id'),
       ])
-      const queryError = faculties.error || courses.error || units.error || students.error
+      const queryError = faculties.error || courses.error || units.error || students.error || shared.error
       if (queryError) throw queryError
       const courseRows = courses.data || []
       const unitRows = units.data || []
-      const studentRows = students.data || []
+      const activeUnitIds = new Set(unitRows.map((unit) => unit.id))
+      // Coordinators are stored as students with a coordinator status; they are not counted as students.
+      const studentRows = (students.data || []).filter((student) => !['coordinator', 'admin'].includes(student.status || ''))
+      const sharedRows = (shared.data || []).filter((row) => activeUnitIds.has(row.course_unit_id))
       const summaries = (faculties.data || []).map((faculty) => {
         const courseIds = new Set(courseRows.filter((course) => course.faculty_id === faculty.id).map((course) => course.id))
-        return { ...faculty, courses: courseIds.size, units: unitRows.filter((unit) => courseIds.has(unit.course_id)).length, students: studentRows.filter((student) => student.faculty_id === faculty.id || student.faculty === faculty.name).length }
+        const owned = unitRows.filter((unit) => courseIds.has(unit.course_id)).length
+        const sharedIn = sharedRows.filter((row) => row.faculty_id === faculty.id).length
+        return { ...faculty, courses: courseIds.size, units: owned + sharedIn, sharedUnits: sharedIn, students: studentRows.filter((student) => student.faculty_id === faculty.id).length }
       })
-      const nextTotals = { faculties: summaries.length, courses: courseRows.length, units: unitRows.length, students: studentRows.length }
+      const nextTotals = {
+        faculties: summaries.length,
+        courses: courseRows.length,
+        units: unitRows.length,
+        students: studentRows.length,
+        noFaculty: studentRows.filter((student) => !student.faculty_id).length,
+      }
       setRows(summaries)
       setTotals(nextTotals)
       if (user?.id) writeScreenCache(screenKey('admin-dashboard', user.id), { rows: summaries, totals: nextTotals })
@@ -96,7 +108,7 @@ export function AdminDashboard() {
     { title: 'Faculties', value: totals.faculties, icon: <Building2 className="h-6 w-6" />, color: 'secondary' as const },
     { title: 'Academic Courses', value: totals.courses, icon: <BookOpen className="h-6 w-6" />, color: 'primary' as const },
     { title: 'Course Units', value: totals.units, icon: <Layers3 className="h-6 w-6" />, color: 'warning' as const },
-    { title: 'Enrolled Students', value: totals.students, icon: <GraduationCap className="h-6 w-6" />, color: 'success' as const },
+    { title: 'Students', value: totals.students, icon: <GraduationCap className="h-6 w-6" />, color: 'success' as const },
   ]
 
   const quickLinks = [
@@ -141,6 +153,18 @@ export function AdminDashboard() {
       </div>
 
       {error && <ErrorBanner title="Overview unavailable" message={error} onRetry={retry} retrying={retrying} />}
+
+      {(totals.noFaculty || 0) > 0 && (
+        <Link
+          href="/admin/students"
+          className="flex items-start gap-3 rounded-2xl border border-warning/35 bg-warning-light/70 px-4 py-3 text-sm text-text-primary transition-colors hover:border-warning/60"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span>
+            <strong>{totals.noFaculty} student{totals.noFaculty === 1 ? ' has' : 's have'} no faculty.</strong> No coordinator can see or manage them, and they cannot pick course units. Open Students and set their faculty.
+          </span>
+        </Link>
+      )}
 
       {/* Metric Cards Grid */}
       <motion.div
@@ -216,7 +240,7 @@ export function AdminDashboard() {
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl border border-border/60 bg-surface/80 px-3 py-1.5">
                     <Layers3 className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-                    <span>{row.units} units</span>
+                    <span>{row.units} units{row.sharedUnits ? ` (${row.sharedUnits} shared in)` : ''}</span>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-xl border border-border/60 bg-surface/80 px-3 py-1.5">
                     <GraduationCap className="h-3.5 w-3.5 text-success" aria-hidden="true" />

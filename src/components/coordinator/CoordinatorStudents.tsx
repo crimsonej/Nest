@@ -178,7 +178,13 @@ export function CoordinatorStudents() {
         )
         setStudents(studentUsers)
       }
-      if (unitsRes.data) setCourseUnits(unitsRes.data)
+      if (unitsRes.data) {
+        // Only units this coordinator's faculty owns or has shared with it (admins: all).
+        const { data: scopeData } = await supabase.rpc('nest_my_scope')
+        const scope = scopeData as { is_admin: boolean; unit_ids: string[] } | null
+        const allowed = new Set(scope?.unit_ids || [])
+        setCourseUnits(scope?.is_admin ? unitsRes.data : unitsRes.data.filter((unit: any) => allowed.has(unit.id)))
+      }
       if (membersRes.data) setGroupMembers(membersRes.data)
       if (scRes.data) setSelectedCoordinators(scRes.data)
       if (enrollmentsRes.data) setStudentEnrollments(enrollmentsRes.data)
