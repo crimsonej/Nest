@@ -16,6 +16,8 @@ import {
   UserX,
   Plus,
   CheckCircle2,
+  PauseCircle,
+  PlayCircle,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/Card'
 import { Badge } from '../ui/Badge'
@@ -25,9 +27,11 @@ import { createClient } from '@/lib/supabase/client'
 import { cn, formatNumber, getInitials } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useToast } from '@/hooks/useToast'
+import { useAccountPauses, canBePaused } from '@/hooks/useAccountPauses'
 
 export function LecturerStudents() {
   const toast = useToast()
+  const accountPauses = useAccountPauses()
   const { user } = useAuth()
   const supabase = createClient()
 
@@ -350,7 +354,10 @@ export function LecturerStudents() {
                               {getInitials(s.full_name)}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-semibold text-text-primary truncate">{s.full_name}</p>
+                              <p className="flex items-center gap-1.5 font-semibold text-text-primary">
+                                <span className="truncate">{s.full_name}</span>
+                                {accountPauses.isPaused(s.id) && <Badge variant="danger" className="shrink-0 text-[10px] py-0 px-1">Paused</Badge>}
+                              </p>
                               <p className="text-xs text-text-muted truncate">{s.email}</p>
                             </div>
                           </div>
@@ -370,6 +377,19 @@ export function LecturerStudents() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                          {canBePaused(s) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className={cn('text-xs', accountPauses.isPaused(s.id) ? 'text-success hover:bg-success/10' : 'text-text-secondary hover:text-warning')}
+                              onClick={() => accountPauses.toggle(s)}
+                              loading={accountPauses.busyId === s.id}
+                            >
+                              {accountPauses.isPaused(s.id) ? <PlayCircle className="h-3.5 w-3.5 mr-1" /> : <PauseCircle className="h-3.5 w-3.5 mr-1" />}
+                              {accountPauses.isPaused(s.id) ? 'Unpause' : 'Pause'}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -379,6 +399,7 @@ export function LecturerStudents() {
                           >
                             <UserX className="h-3.5 w-3.5 mr-1" /> Remove from Unit
                           </Button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -402,19 +423,37 @@ export function LecturerStudents() {
                         {getInitials(s.full_name)}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-bold text-text-primary truncate">{s.full_name}</p>
+                        <p className="flex items-center gap-1.5 font-bold text-text-primary">
+                          <span className="truncate">{s.full_name}</span>
+                          {accountPauses.isPaused(s.id) && <Badge variant="danger" className="shrink-0 text-[10px]">Paused</Badge>}
+                        </p>
                         <p className="text-xs text-text-muted font-mono truncate">{s.student_registration_number || '—'}</p>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="p-1.5 h-auto text-danger hover:bg-danger/10 shrink-0"
-                      onClick={() => handleUnenrollStudent(s)}
-                      title="Remove from Course Unit"
-                    >
-                      <UserX className="h-4 w-4" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {canBePaused(s) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className={cn('p-1.5 h-auto', accountPauses.isPaused(s.id) ? 'text-success hover:bg-success/10' : 'text-text-secondary hover:text-warning')}
+                          onClick={() => accountPauses.toggle(s)}
+                          disabled={accountPauses.busyId === s.id}
+                          title={accountPauses.isPaused(s.id) ? 'Unpause account' : 'Pause account'}
+                          aria-label={accountPauses.isPaused(s.id) ? `Unpause ${s.full_name}` : `Pause ${s.full_name}`}
+                        >
+                          {accountPauses.isPaused(s.id) ? <PlayCircle className="h-4 w-4" /> : <PauseCircle className="h-4 w-4" />}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="p-1.5 h-auto text-danger hover:bg-danger/10"
+                        onClick={() => handleUnenrollStudent(s)}
+                        title="Remove from Course Unit"
+                      >
+                        <UserX className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                   <div className="space-y-1.5 text-xs text-text-muted">
                     <div className="flex items-center gap-2"><Mail className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{s.email}</span></div>

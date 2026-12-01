@@ -76,6 +76,7 @@ export async function middleware(request: NextRequest) {
   const isAdminPage = path.startsWith('/admin')
   const isLecturerPage = path.startsWith('/lecturer')
   const isApiRoute = path.startsWith('/api')
+  const isPausedPage = path === '/paused'
   const isProtected = isStudentPage || isCoordinatorPage || isAdminPage || isLecturerPage
 
   let supabaseResponse = NextResponse.next({ request })
@@ -107,6 +108,16 @@ export async function middleware(request: NextRequest) {
   const claims = claimsData?.claims
 
   // API routes and auth pages do their own checks; they only need the session kept fresh.
+  // Someone on the paused page whose account is not (or no longer) paused goes back to the app.
+  if (isPausedPage) {
+    if (!claims?.sub) return supabaseResponse
+    const { data: paused } = await supabase.rpc('am_i_paused')
+    if (paused === true) return supabaseResponse
+    const url = request.nextUrl.clone()
+    url.pathname = '/'
+    return NextResponse.redirect(url)
+  }
+
   if (isApiRoute || isAuthPage || !isProtected) {
     return supabaseResponse
   }
@@ -127,6 +138,11 @@ export async function middleware(request: NextRequest) {
   let lecturerRow = null as LecturerRow | null
   const needsLecturerRow = isLecturerPage && path !== '/lecturer/change-password'
 
+  // Staff can never be paused, so only students (including selected coordinators) are checked.
+  // This is not cached: a pause takes effect on the student's very next page.
+  const mightBePaused = !info || !(info.role === 'admin' || info.role === 'lecturer' || info.role === 'coordinator' || info.status === 'admin' || info.status === 'coordinator')
+  const pausedCheck = mightBePaused ? supabase.rpc('am_i_paused').then((result) => result) : Promise.resolve({ data: false })
+
   if (!info || needsLecturerRow) {
     // One parallel round trip instead of several sequential ones.
     const [profileRes, lecturerRes] = await Promise.all([
@@ -145,6 +161,16 @@ export async function middleware(request: NextRequest) {
   }
 
   const { role: userRole, status: userStatus } = info
+
+  const { data: isPaused } = await pausedCheck
+  if (isPaused === true) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/paused'
+    url.search = ''
+    const response = NextResponse.redirect(url)
+    supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie))
+    return response
+  }
   const isAdminRole = userRole === 'admin' || userStatus === 'admin'
   const isLecturerRole = userRole === 'lecturer'
   const isCoordinatorRole =

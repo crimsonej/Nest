@@ -12,6 +12,7 @@ import { TopBar } from './TopBar'
 import { RoleSwitchModal } from './RoleSwitchModal'
 import { SemesterGate } from './SemesterGate'
 import { useAuth } from '@/hooks/useAuth'
+import { createClient } from '@/lib/supabase/client'
 
 interface LayoutProps {
   children: ReactNode
@@ -33,6 +34,27 @@ export function AppLayout({ children, role }: LayoutProps) {
       }
     }
   }, [user])
+
+  // A student who already has a page open is moved to the paused page within a minute of
+  // being paused (new pages are blocked straight away by the middleware).
+  const mightBePaused = Boolean(user) && !(user?.role === 'admin' || user?.role === 'lecturer' || user?.role === 'coordinator' || user?.status === 'admin' || user?.status === 'coordinator')
+  useEffect(() => {
+    if (!mightBePaused) return
+    const supabase = createClient()
+    let stopped = false
+    const check = async () => {
+      if (document.visibilityState === 'hidden') return
+      const { data } = await supabase.rpc('am_i_paused')
+      if (!stopped && data === true) window.location.replace('/paused')
+    }
+    const timer = window.setInterval(check, 60000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [mightBePaused])
 
   if (loading) {
     return (

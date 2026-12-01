@@ -35,6 +35,8 @@ import {
   RefreshCw,
   UserPlus,
   UserX,
+  PauseCircle,
+  PlayCircle,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/Card'
 import { Badge } from '../ui/Badge'
@@ -44,6 +46,7 @@ import { createClient } from '@/lib/supabase/client'
 import { validateRegNumber } from '@/lib/local-data'
 import { cn, formatNumber, getInitials, parseCSV } from '@/lib/utils'
 import { useToast } from '@/hooks/useToast'
+import { useAccountPauses, canBePaused } from '@/hooks/useAccountPauses'
 
 export function CoordinatorStudents() {
   const toast = useToast()
@@ -51,6 +54,7 @@ export function CoordinatorStudents() {
   const initialStatusFilter = searchParams.get('status') === 'orphan' ? 'orphan' : 'all'
 
   const supabase = createClient()
+  const accountPauses = useAccountPauses()
   const [loading, setLoading] = useState(true)
   const [students, setStudents] = useState<any[]>([])
   const [courseUnits, setCourseUnits] = useState<any[]>([])
@@ -250,6 +254,7 @@ export function CoordinatorStudents() {
       const hasGroups = (studentGroupMap.get(s.id) || []).length > 0
       if (statusFilter === 'assigned' && !hasGroups) return false
       if (statusFilter === 'orphan' && hasGroups) return false
+      if (statusFilter === 'paused' && !accountPauses.isPaused(s.id)) return false
 
       if (courseUnitFilter !== 'all') {
         const groups = studentGroupMap.get(s.id) || []
@@ -259,7 +264,7 @@ export function CoordinatorStudents() {
 
       return true
     })
-  }, [students, searchQuery, genderFilter, statusFilter, roleFilter, courseUnitFilter, studentGroupMap, studentSCMap])
+  }, [students, searchQuery, genderFilter, statusFilter, roleFilter, courseUnitFilter, studentGroupMap, studentSCMap, accountPauses.pauses])
 
   // Metrics Calculations
   const metrics = useMemo(() => {
@@ -803,6 +808,7 @@ export function CoordinatorStudents() {
                   <option value="all">All Group Statuses</option>
                   <option value="assigned">In a Group</option>
                   <option value="orphan">Orphan (Unassigned)</option>
+                  <option value="paused">Paused accounts</option>
                 </select>
               </div>
 
@@ -925,6 +931,9 @@ export function CoordinatorStudents() {
                                     SC ({scUnits.length})
                                   </Badge>
                                 )}
+                                {accountPauses.isPaused(row.id) && (
+                                  <Badge variant="danger" className="text-[10px] py-0 px-1">Paused</Badge>
+                                )}
                               </p>
                               <p className="text-xs text-text-muted">{row.email}</p>
                             </div>
@@ -1045,6 +1054,22 @@ export function CoordinatorStudents() {
                                 <X className="h-4 w-4" />
                               </button>
                             )}
+                            {canBePaused(row) && (
+                              <button
+                                onClick={() => accountPauses.toggle(row)}
+                                disabled={accountPauses.busyId === row.id}
+                                className={cn(
+                                  'p-1.5 rounded-lg transition-colors disabled:opacity-50',
+                                  accountPauses.isPaused(row.id)
+                                    ? 'text-danger bg-danger-light hover:bg-danger-light'
+                                    : 'text-text-secondary hover:bg-surface-hover hover:text-warning'
+                                )}
+                                title={accountPauses.isPaused(row.id) ? 'Unpause account' : 'Pause account'}
+                                aria-label={accountPauses.isPaused(row.id) ? `Unpause ${row.full_name}` : `Pause ${row.full_name}`}
+                              >
+                                {accountPauses.isPaused(row.id) ? <PlayCircle className="h-4 w-4" /> : <PauseCircle className="h-4 w-4" />}
+                              </button>
+                            )}
                             <button
                               onClick={() => setDeletingStudent(row)}
                               className="p-1.5 rounded-lg text-danger hover:bg-danger-light hover:text-danger"
@@ -1087,6 +1112,7 @@ export function CoordinatorStudents() {
                             <h4 className="font-bold text-text-primary flex items-center gap-1.5">
                               {student.full_name}
                               {scUnits.length > 0 && <Badge variant="success" className="text-[10px]">SC</Badge>}
+                              {accountPauses.isPaused(student.id) && <Badge variant="danger" className="text-[10px]">Paused</Badge>}
                             </h4>
                             <p className="text-xs text-text-muted">{student.email}</p>
                           </div>
@@ -1144,6 +1170,18 @@ export function CoordinatorStudents() {
                           <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); handleOpenSCModal(student) }}>
                             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                           </Button>
+                          {canBePaused(student) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={accountPauses.busyId === student.id}
+                              aria-label={accountPauses.isPaused(student.id) ? `Unpause ${student.full_name}` : `Pause ${student.full_name}`}
+                              title={accountPauses.isPaused(student.id) ? 'Unpause account' : 'Pause account'}
+                              onClick={(event) => { event.stopPropagation(); accountPauses.toggle(student) }}
+                            >
+                              {accountPauses.isPaused(student.id) ? <PlayCircle className="h-3.5 w-3.5 text-danger" /> : <PauseCircle className="h-3.5 w-3.5 text-primary" />}
+                            </Button>
+                          )}
                           <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); setDeletingStudent(student) }}>
                             <Trash2 className="h-3.5 w-3.5 text-primary" />
                           </Button>
@@ -1394,7 +1432,7 @@ export function CoordinatorStudents() {
               </div>
             </section>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1406,6 +1444,17 @@ export function CoordinatorStudents() {
                 <ShieldCheck className="h-4 w-4 mr-1.5 text-success" />
                 Configure SC Powers
               </Button>
+              {canBePaused(detailStudent) && (
+                <Button
+                  variant={accountPauses.isPaused(detailStudent.id) ? 'outline' : 'ghost'}
+                  size="sm"
+                  loading={accountPauses.busyId === detailStudent.id}
+                  onClick={() => accountPauses.toggle(detailStudent)}
+                >
+                  {accountPauses.isPaused(detailStudent.id) ? <PlayCircle className="h-4 w-4 mr-1.5 text-success" /> : <PauseCircle className="h-4 w-4 mr-1.5 text-warning" />}
+                  {accountPauses.isPaused(detailStudent.id) ? 'Unpause account' : 'Pause account'}
+                </Button>
+              )}
               <Button variant="ghost" size="sm" onClick={() => setDetailStudent(null)}>
                 Close
               </Button>
@@ -1611,7 +1660,7 @@ export function CoordinatorStudents() {
               })}
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="flex items-center gap-2">
                 {(studentSCMap.get(scStudent.id) || []).length > 0 && (
                   <Button

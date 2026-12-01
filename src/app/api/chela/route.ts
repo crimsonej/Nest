@@ -37,8 +37,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: STUDENT_BREAK_MESSAGE, unavailable: true }, { status: 503 })
     }
 
-    const { data: isStaff } = await supabase.rpc('is_staff_user')
+    const [{ data: isStaff }, { data: isPaused }] = await Promise.all([supabase.rpc('is_staff_user'), supabase.rpc('am_i_paused')])
     staffCaller = Boolean(isStaff)
+    if (isPaused === true) return NextResponse.json({ error: 'Account temporarily paused', paused: true }, { status: 403 })
     const used = await usageToday('chela', user.id)
     if (!isStaff && used >= config.daily_limit) {
       await recordUsage('chela', user.id, 'limit')
