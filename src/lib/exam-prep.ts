@@ -19,6 +19,10 @@ export interface ExamBank {
   seconds_per_question: number
   cooldown_min_minutes: number
   cooldown_max_minutes: number
+  /** When the real exam is, for the students' countdown. */
+  exam_at?: string | null
+  exam_venue?: string | null
+  exam_duration_minutes?: number | null
   created_at: string
   updated_at: string
   course_unit?: { code: string; name: string } | null

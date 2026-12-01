@@ -186,8 +186,18 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
   const toast = useToast()
   const [form, setForm] = useState(bank)
   const [saving, setSaving] = useState(false)
+  // datetime-local works in the viewer's own time zone.
+  const toLocalInput = (value?: string | null) => {
+    if (!value) return ''
+    const date = new Date(value)
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  }
+  const [examAt, setExamAt] = useState(toLocalInput(bank.exam_at))
 
-  useEffect(() => setForm(bank), [bank])
+  useEffect(() => {
+    setForm(bank)
+    setExamAt(toLocalInput(bank.exam_at))
+  }, [bank])
 
   const set = <K extends keyof ExamBank>(key: K, value: ExamBank[K]) => setForm((f) => ({ ...f, [key]: value }))
   const num = (v: string, min: number, max: number, fallback: number) => Math.min(max, Math.max(min, Number(v) || fallback))
@@ -206,6 +216,9 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
       seconds_per_question: form.seconds_per_question,
       cooldown_min_minutes: form.cooldown_min_minutes,
       cooldown_max_minutes: form.cooldown_max_minutes,
+      exam_at: examAt ? new Date(examAt).toISOString() : null,
+      exam_venue: form.exam_venue?.trim() || null,
+      exam_duration_minutes: form.exam_duration_minutes || null,
       updated_at: new Date().toISOString(),
     }).eq('id', bank.id)
     setSaving(false)
@@ -253,6 +266,24 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
               <Input label="Seconds per question" type="number" min={15} max={600} value={form.seconds_per_question} helperText={`40 questions = ${Math.ceil((40 * form.seconds_per_question) / 60)} min`}
                 onChange={(e) => set('seconds_per_question', num(e.target.value, 15, 600, 75))} />
             </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-bold">Exam date</h3>
+            <p className="mt-0.5 text-xs text-text-muted">Students who can use this bank see a countdown to the exam on Exam Prep and their dashboard. Leave the date empty to hide it.</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Input label="Exam date and time" type="datetime-local" value={examAt} onChange={(e) => setExamAt(e.target.value)} />
+              <Input label="Length (minutes, optional)" type="number" min={5} max={600} value={form.exam_duration_minutes ?? ''}
+                onChange={(e) => set('exam_duration_minutes', e.target.value ? num(e.target.value, 5, 600, 120) : null)} />
+              <div className="sm:col-span-2">
+                <Input label="Venue (optional)" placeholder="e.g. ICT Lab 2, Main Hall" value={form.exam_venue || ''} onChange={(e) => set('exam_venue', e.target.value)} />
+              </div>
+            </div>
+            {examAt && (
+              <button type="button" className="mt-2 text-xs font-semibold text-danger hover:underline" onClick={() => setExamAt('')}>
+                Remove exam date
+              </button>
+            )}
           </div>
 
           <div>

@@ -14,6 +14,7 @@ import { cn, formatDate, formatRelativeTime } from '@/lib/utils'
 import { PastPapers } from './PastPapers'
 import { ChelaChat, type ChelaSeed } from './ChelaChat'
 import { useQuizSession } from './useQuizSession'
+import { ExamCountdown } from './ExamCountdown'
 import {
   MAX_TEST_QUESTIONS,
   errorMessage, studentError,
@@ -167,6 +168,8 @@ export function StudentExamPrep() {
           </dl>
         )}
       </div>
+
+      {bank && <ExamCountdown bank={bank} />}
 
       {!loading && banks.length === 0 && (
         <Card>
