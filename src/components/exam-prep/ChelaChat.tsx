@@ -37,7 +37,7 @@ interface ChelaChatProps {
 }
 
 const STARTERS = ['Which topic should I revise first?', 'Quiz me with 3 quick questions', 'Explain VLAN tagging simply', 'Give me tips for objective exams']
-const HELP_STARTERS = ['How do I install eNSP on Windows 11?', 'eNSP says error 40. What do I do?', 'Can I use eNSP on a MacBook?', 'Where do I find the lab guides?']
+const HELP_STARTERS = ['eNSP says error 40. What do I do?', 'My router keeps showing ##### forever', 'How do I install eNSP on Windows 11 24H2?', 'Can I use eNSP on a MacBook?']
 const STAFF_STARTERS = ['How are students doing this week?', 'Which topics are weakest and why?', 'Which students need help?', 'Which questions might be badly worded?', 'Which topics need more questions?']
 
 /** Chela the study buddy: a floating chat panel. */

@@ -11,7 +11,15 @@ import { AlertTriangle, Check, Copy, Info } from 'lucide-react'
  *   **bold**, [link text](https://…)
  *   > Note: callout   and   ! Warning: callout
  */
-export function HelpMarkdown({ text }: { text: string }) {
+/** Bold text that matches another article's title becomes a link to it. */
+interface LinkContext {
+  links?: Record<string, string>
+  onOpen?: (id: string) => void
+}
+
+export function HelpMarkdown({ text, links, onOpen }: { text: string } & LinkContext) {
+  const ctx: LinkContext = { links, onOpen }
+  const inline = (value: string) => renderInline(value, ctx)
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const blocks: ReactNode[] = []
   let index = 0
@@ -106,7 +114,7 @@ export function HelpMarkdown({ text }: { text: string }) {
   return <div className="space-y-3">{blocks}</div>
 }
 
-function inline(text: string): ReactNode {
+function renderInline(text: string, ctx: LinkContext): ReactNode {
   const parts: ReactNode[] = []
   const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g
   let last = 0
@@ -117,7 +125,22 @@ function inline(text: string): ReactNode {
     if (match[1]) {
       parts.push(<code key={parts.length} className="rounded-md bg-surface-hover px-1.5 py-0.5 font-mono text-[0.85em] text-text-primary">{token.slice(1, -1)}</code>)
     } else if (match[2]) {
-      parts.push(<strong key={parts.length} className="font-semibold text-text-primary">{token.slice(2, -2)}</strong>)
+      const label = token.slice(2, -2)
+      const target = ctx.links?.[label.toLowerCase()]
+      parts.push(
+        target && ctx.onOpen ? (
+          <button
+            key={parts.length}
+            type="button"
+            onClick={() => ctx.onOpen?.(target)}
+            className="font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+          >
+            {label}
+          </button>
+        ) : (
+          <strong key={parts.length} className="font-semibold text-text-primary">{label}</strong>
+        )
+      )
     } else if (match[3]) {
       const label = token.slice(1, token.indexOf(']'))
       parts.push(

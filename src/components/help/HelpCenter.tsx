@@ -110,18 +110,36 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
     load()
   }, [load])
 
+  const openById = useCallback(
+    (id: string) => {
+      const article = articles.find((item) => item.id === id)
+      if (!article) return
+      setSearch('')
+      setPlatform('all')
+      setActiveId(article.section_id)
+      setOpenArticle(article.id)
+      window.setTimeout(() => document.getElementById(`help-card-${article.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+    },
+    [articles]
+  )
+
   // ?article=<id> (used by Chela's links) opens that article in its section.
   useEffect(() => {
-    if (!targetArticle) return
-    const article = articles.find((item) => item.id === targetArticle)
-    if (!article) return
-    setSearch('')
-    setPlatform('all')
-    setActiveId(article.section_id)
-    setOpenArticle(article.id)
-    const timer = window.setTimeout(() => document.getElementById(`help-card-${article.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
-    return () => window.clearTimeout(timer)
-  }, [targetArticle, articles])
+    if (targetArticle) openById(targetArticle)
+  }, [targetArticle, openById])
+
+  // Article titles mentioned in bold inside another article become links to it.
+  const titleLinks = useMemo(() => {
+    const map: Record<string, string> = {}
+    const visible = articles.filter((article) => canEdit || article.is_published)
+    // Short forms too: "Route A" for "Route A: classic install…", "Clean reinstall" for "Clean reinstall (when…)".
+    for (const article of visible) {
+      const short = article.title.split(/\s*[:(·]\s*/)[0].trim().toLowerCase()
+      if (short.length >= 5 && !(short in map)) map[short] = article.id
+    }
+    for (const article of visible) map[article.title.toLowerCase()] = article.id
+    return map
+  }, [articles, canEdit])
 
   const active = sections.find((section) => section.id === activeId) || null
   const query = search.trim().toLowerCase()
@@ -452,6 +470,8 @@ function HelpCenterInner({ canEdit }: { canEdit: boolean }) {
                     onTogglePublished={() => togglePublished(article)}
                     onUpload={(files) => uploadFiles(article, files)}
                     onDeleteFile={deleteFile}
+                    titleLinks={titleLinks}
+                    onOpenArticle={openById}
                   />
                 ))}
               </ul>
@@ -582,6 +602,8 @@ function ArticleCard({
   onTogglePublished,
   onUpload,
   onDeleteFile,
+  titleLinks,
+  onOpenArticle,
 }: {
   article: HelpArticle
   sectionTitle?: string
@@ -594,6 +616,8 @@ function ArticleCard({
   onTogglePublished: () => void
   onUpload: (files: FileList | null) => void
   onDeleteFile: (file: HelpFile) => void
+  titleLinks: Record<string, string>
+  onOpenArticle: (id: string) => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const files = article.files || []
@@ -653,7 +677,7 @@ function ArticleCard({
               </div>
             )}
 
-            {article.body.trim() ? <HelpMarkdown text={article.body} /> : files.length === 0 ? <p className="text-sm text-text-muted">No steps or files yet.</p> : null}
+            {article.body.trim() ? <HelpMarkdown text={article.body} links={titleLinks} onOpen={onOpenArticle} /> : files.length === 0 ? <p className="text-sm text-text-muted">No steps or files yet.</p> : null}
 
             <p className="text-[11px] text-text-muted">Updated {new Date(article.updated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</p>
 
