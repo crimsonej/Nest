@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
-import { LayoutDashboard, Users, BookOpen, Settings, LogOut, Menu, X, Shield, FileText, Bot, GraduationCap, Layers3, BookCopy, Sparkles, CalendarRange, ClipboardList, ListChecks, SlidersHorizontal } from 'lucide-react'
+import { LayoutDashboard, Users, BookOpen, Settings, LogOut, Menu, X, Shield, FileText, Bot, GraduationCap, Layers3, BookCopy, Sparkles, CalendarRange, ClipboardList, ListChecks, SlidersHorizontal, LifeBuoy } from 'lucide-react'
 import Image from 'next/image'
 import { useAuth } from '@/hooks/useAuth'
 import { useRoutePrefetchEnabled } from '@/hooks/useConnectionPreferences'
@@ -20,6 +20,7 @@ const navigation = [
   { name: 'Groups', href: '/coordinator/groups', icon: Users },
   { name: 'Course Work', href: '/coordinator/coursework', icon: BookOpen },
   { name: 'Exam Prep', href: '/coordinator/exam-prep', icon: ListChecks },
+  { name: 'Help', href: '/coordinator/help', icon: LifeBuoy },
   { name: 'Chela · Study buddy', href: '/coordinator/chela', icon: Sparkles },
   { name: 'Crimson · Data entry', href: '/coordinator/ai-entry', icon: Bot },
   { name: 'AI Assistants', href: '/coordinator/ai-assistants', icon: SlidersHorizontal },

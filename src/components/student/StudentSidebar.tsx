@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
-import { LayoutDashboard, Users, BookOpen, Settings, LogOut, Menu, X, User, ListChecks, Sparkles, GraduationCap } from 'lucide-react'
+import { LayoutDashboard, Users, BookOpen, Settings, LogOut, Menu, X, User, ListChecks, Sparkles, GraduationCap, LifeBuoy } from 'lucide-react'
 import Image from 'next/image'
 import { useAuth } from '@/hooks/useAuth'
 import { useRoutePrefetchEnabled } from '@/hooks/useConnectionPreferences'
@@ -18,6 +18,7 @@ const navigation = [
   { name: 'Coursework', href: '/student/coursework', icon: BookOpen },
   { name: 'Tasks & deadlines', href: '/student/tasks', icon: ListChecks },
   { name: 'Exam Prep', href: '/student/exam-prep', icon: GraduationCap },
+  { name: 'Help', href: '/student/help', icon: LifeBuoy },
   { name: 'Settings', href: '/student/settings', icon: Settings },
 ]
 
