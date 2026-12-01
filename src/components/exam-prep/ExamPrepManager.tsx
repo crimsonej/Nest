@@ -147,13 +147,13 @@ function CreateBankModal({ isOpen, onClose, units, role, onCreated }: { isOpen: 
   const supabase = useMemo(() => createClient(), [])
   const toast = useToast()
   const [title, setTitle] = useState('')
-  const [unitId, setUnitId] = useState(role === 'lecturer' ? units[0]?.id || '' : '')
+  const [unitId, setUnitId] = useState(role === 'lecturer' ? units[0]?.id || '' : 'all')
   const [saving, setSaving] = useState(false)
 
   async function create() {
     if (!title.trim()) return toast.error('Give the bank a name.')
     setSaving(true)
-    const { data, error } = await supabase.from('exam_banks').insert({ title: title.trim(), course_unit_id: unitId || null }).select('id').single()
+    const { data, error } = await supabase.from('exam_banks').insert({ title: title.trim(), course_unit_id: unitId && unitId !== 'all' ? unitId : null }).select('id').single()
     setSaving(false)
     if (error || !data) return toast.error(errorMessage(error, 'Could not create the bank.'))
     setTitle('')
@@ -170,7 +170,7 @@ function CreateBankModal({ isOpen, onClose, units, role, onCreated }: { isOpen: 
           value={unitId}
           onChange={setUnitId}
           searchable={units.length > 8}
-          options={[...(role === 'lecturer' ? [] : [{ value: '', label: 'All students' }]), ...units.map((u) => ({ value: u.id, label: `${u.code} students only`, searchText: `${u.code} ${u.name}` }))]}
+          options={[...(role === 'lecturer' ? [] : [{ value: 'all', label: 'All students' }]), ...units.map((u) => ({ value: u.id, label: `${u.code} students only`, searchText: `${u.code} ${u.name}` }))]}
         />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -252,8 +252,8 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
           </label>
           <Input label="Name" value={form.title} onChange={(e) => set('title', e.target.value)} />
           <Textarea label="Description" rows={2} value={form.description || ''} onChange={(e) => set('description', e.target.value)} />
-          <Select label="Who can use it" value={form.course_unit_id || ''} onChange={(v) => set('course_unit_id', v || null)} searchable={units.length > 8}
-            options={[{ value: '', label: 'All students' }, ...units.map((u) => ({ value: u.id, label: `${u.code} students only`, searchText: `${u.code} ${u.name}` }))]} />
+          <Select label="Who can use it" value={form.course_unit_id || 'all'} onChange={(v) => set('course_unit_id', v && v !== 'all' ? v : null)} searchable={units.length > 8}
+            options={[{ value: 'all', label: 'All students' }, ...units.map((u) => ({ value: u.id, label: `${u.code} students only`, searchText: `${u.code} ${u.name}` }))]} />
 
           <div>
             <h3 className="text-sm font-bold">Tests</h3>
