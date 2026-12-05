@@ -487,7 +487,8 @@ function RichText({ text }: { text: string }) {
 }
 
 function Inline({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g)
+  // Bold first (it may wrap a link), then links and code.
+  const parts = text.split(/(\*\*(?:[^*]|\*(?!\*))+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g)
   return (
     <>
       {parts.map((part, i) => {
@@ -503,7 +504,8 @@ function Inline({ text }: { text: string }) {
           }
           return <Fragment key={i}>{label}</Fragment>
         }
-        return part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong>
+        // Bold text may itself contain a link or code.
+        return part.startsWith('**') && part.endsWith('**') ? <strong key={i}><Inline text={part.slice(2, -2)} /></strong>
         : part.startsWith('`') && part.endsWith('`') ? <code key={i} className="rounded bg-background px-1 py-0.5 font-mono text-[12px]">{part.slice(1, -1)}</code>
         : <Fragment key={i}>{part}</Fragment>
       })}
