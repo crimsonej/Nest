@@ -92,7 +92,7 @@ export async function POST(request: Request) {
   const auth = await requireCoordinator()
   if (auth.error) return auth.error
   const body = await request.json().catch(() => ({}))
-  if (!['test', 'models'].includes(body.action) || !IDS.includes(body.id)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
+  if (!['test', 'models', 'compare'].includes(body.action) || !IDS.includes(body.id)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
 
   const config = await getAssistantConfig(body.id)
   if (!config) return NextResponse.json({ error: 'Assistant not found.' }, { status: 404 })
@@ -114,6 +114,35 @@ export async function POST(request: Request) {
   }
 
   if (!config.apiKey) return NextResponse.json({ error: `No ${config.provider} API key is saved yet.` }, { status: 400 })
+
+  // Compare models on the same study questions: speed and the actual answers (key stays on the server).
+  if (body.action === 'compare') {
+    const models: string[] = (Array.isArray(body.models) ? body.models : []).filter((m: unknown) => typeof m === 'string').slice(0, 6)
+    const questions: string[] = (Array.isArray(body.questions) ? body.questions : []).filter((q: unknown) => typeof q === 'string').slice(0, 3)
+    if (!models.length || !questions.length) return NextResponse.json({ error: 'Give models and questions.' }, { status: 400 })
+    const noThinking = Boolean(body.no_thinking)
+    const results = await Promise.all(
+      models.flatMap((model) =>
+        questions.map(async (question) => {
+          const started = Date.now()
+          try {
+            const reply = await chatComplete(
+              { ...config, model },
+              [
+                { role: 'system', content: 'You are Chela, a friendly study buddy for university networking students (Huawei HCIA-Datacom). Be accurate and brief.' },
+                { role: 'user', content: question },
+              ],
+              { maxTokens: noThinking ? 600 : 4000, temperature: 0.3, timeoutMs: 60000, noThinking }
+            )
+            return { model, question, ms: Date.now() - started, reply: reply.slice(0, 700) }
+          } catch (error) {
+            return { model, question, ms: Date.now() - started, error: error instanceof Error ? error.message : 'failed' }
+          }
+        })
+      )
+    )
+    return NextResponse.json({ noThinking, results })
+  }
 
   const started = Date.now()
   try {

@@ -89,7 +89,7 @@ export function buildSystemPrompt(config: AssistantConfig, extra?: string) {
 export async function chatComplete(
   config: Pick<AssistantConfig, 'provider' | 'model' | 'apiKey' | 'max_reply_tokens' | 'temperature'>,
   messages: ChatMessage[],
-  options: { json?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number } = {}
+  options: { json?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number; noThinking?: boolean } = {}
 ): Promise<string> {
   if (!config.apiKey) throw new Error('No API key is set for this assistant yet.')
   const maxTokens = options.maxTokens ?? config.max_reply_tokens
@@ -153,6 +153,9 @@ export async function chatComplete(
         temperature,
         stream: false,
         ...(options.json && config.provider === 'openrouter' ? { response_format: { type: 'json_object' } } : {}),
+        // Ask reasoning models to answer directly (much faster for chat). Models that do not
+        // know the switch ignore it.
+        ...(options.noThinking && config.provider === 'nvidia' ? { chat_template_kwargs: { enable_thinking: false, thinking: false } } : {}),
       }),
     })
     const data = await response.json().catch(() => ({}))
