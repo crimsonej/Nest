@@ -10,7 +10,8 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { EmptyState } from '../ui/EmptyState'
 import { cn, formatDate, formatRelativeTime } from '@/lib/utils'
-import { errorMessage, formatMinutesLeft, masteryLabel, type BankAnalytics as Analytics, type ExamBank } from '@/lib/exam-prep'
+import { errorMessage, formatMinutesLeft, masteryLabel, type AttemptReview, type BankAnalytics as Analytics, type ExamBank } from '@/lib/exam-prep'
+import { QuizReview } from './QuizReview'
 
 export function BankAnalytics({ bank }: { bank: ExamBank }) {
   const supabase = useMemo(() => createClient(), [])
@@ -20,6 +21,31 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  // A student's finished tests, loaded when their row is opened.
+  const [tests, setTests] = useState<Record<string, { id: string; submitted_at: string; score: number; total: number; percent: number; passed: boolean; is_random: boolean }[]>>({})
+  const [review, setReview] = useState<{ data: AttemptReview; name: string } | null>(null)
+
+  async function loadTests(userId: string) {
+    if (tests[userId]) return
+    const { data: rows, error } = await supabase
+      .from('exam_attempts')
+      .select('id, submitted_at, score, total, percent, passed, is_random')
+      .eq('bank_id', bank.id)
+      .eq('user_id', userId)
+      .not('submitted_at', 'is', null)
+      .order('submitted_at', { ascending: false })
+      .limit(50)
+    if (error) return toast.error(errorMessage(error, 'Could not load this student\'s tests.'))
+    setTests((current) => ({ ...current, [userId]: (rows as typeof current[string]) || [] }))
+  }
+
+  async function openTest(attemptId: string, name: string) {
+    setBusy(attemptId)
+    const { data: result, error } = await supabase.rpc('get_exam_attempt_review', { target_attempt: attemptId })
+    setBusy(null)
+    if (error || !result) return toast.error(errorMessage(error, 'Could not open that test.'))
+    setReview({ data: result as AttemptReview, name })
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -32,6 +58,27 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
   useEffect(() => {
     load()
   }, [load])
+
+  // Answer keys for the "hardest questions" list.
+  const [answerKeys, setAnswerKeys] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const ids = (data?.hardest_questions || []).map((q) => q.id)
+    if (!ids.length) return
+    supabase
+      .from('exam_questions')
+      .select('id, options, correct')
+      .in('id', ids)
+      .then(({ data: rows }) => {
+        const next: Record<string, string> = {}
+        for (const row of (rows as { id: string; options: { id: string; text: string }[]; correct: string[] }[]) || []) {
+          next[row.id] = row.options
+            .map((option, i) => (row.correct.includes(option.id) ? `${String.fromCharCode(65 + i)}. ${option.text}` : null))
+            .filter(Boolean)
+            .join(' · ')
+        }
+        setAnswerKeys(next)
+      })
+  }, [data, supabase])
 
   async function resetCooldown(userId: string, name: string) {
     setBusy(userId)
@@ -202,7 +249,7 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
                   <Fragment key={s.id}>
                     <tr className={cn('border-b border-border/60 transition-colors hover:bg-surface-hover/60', open && 'bg-surface-hover/60')}>
                       <td className="px-4 py-3 sm:px-5">
-                        <button type="button" onClick={() => setExpanded(open ? null : s.id)} className="flex items-center gap-2 text-left" aria-expanded={open}>
+                        <button type="button" onClick={() => { setExpanded(open ? null : s.id); if (!open) loadTests(s.id) }} className="flex items-center gap-2 text-left" aria-expanded={open}>
                           <ChevronDown className={cn('h-4 w-4 shrink-0 text-text-muted transition-transform', open && 'rotate-180')} />
                           <span>
                             <span className="block font-semibold text-text-primary">{s.full_name || 'Unnamed'}</span>
@@ -234,6 +281,36 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
                               </div>
                             ))}
                           </div>
+                          <div className="mt-5">
+                            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-text-muted">Tests taken</p>
+                            {!tests[s.id] ? (
+                              <div className="h-10 animate-pulse rounded-xl bg-surface-hover" />
+                            ) : tests[s.id].length === 0 ? (
+                              <p className="text-xs text-text-muted">No finished tests yet.</p>
+                            ) : (
+                              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {tests[s.id].map((t) => (
+                                  <li key={t.id}>
+                                    <button
+                                      type="button"
+                                      onClick={() => openTest(t.id, s.full_name || 'Student')}
+                                      disabled={busy === t.id}
+                                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-left text-xs transition-colors hover:border-primary/40 disabled:opacity-60"
+                                    >
+                                      <span>
+                                        <span className="block font-semibold text-text-primary">{formatDate(t.submitted_at)}</span>
+                                        <span className="text-text-muted">{t.total} questions · {t.is_random ? 'random' : 'chosen topics'}</span>
+                                      </span>
+                                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 font-bold tabular-nums', t.passed ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger')}>
+                                        {t.score}/{t.total} · {Math.round(Number(t.percent) || 0)}%
+                                      </span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <p className="mt-1.5 text-[11px] text-text-muted">Open a test to see every question, their answers and the correct answers.</p>
+                          </div>
                           <div className="mt-4 flex flex-wrap gap-2 text-xs text-text-muted">
                             Best test: {s.best ?? 0}% ·
                             <button type="button" className="font-semibold text-danger hover:underline" onClick={() => resetStudent(s.id, s.full_name)}>Reset this student&apos;s results</button>
@@ -249,6 +326,8 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
         </div>
       </Card>
 
+      {review && <QuizReview review={review.data} studentName={review.name} onClose={() => setReview(null)} />}
+
       {data.hardest_questions.length > 0 && (
         <Card>
           <div className="border-b border-border px-4 py-3 sm:px-5">
@@ -261,6 +340,7 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
                 <span className="mt-0.5 w-12 shrink-0 text-right text-sm font-black tabular-nums">{q.percent}%</span>
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-sm">{q.prompt}</p>
+                  {answerKeys[q.id] && <p className="mt-0.5 text-xs text-success"><span className="font-semibold">Answer:</span> {answerKeys[q.id]}</p>}
                   <p className="text-xs text-text-muted">{q.topic} · {q.answered} answers</p>
                 </div>
               </li>

@@ -161,7 +161,7 @@ export async function POST(request: Request) {
           const note = await chatComplete(config, [
             { role: 'system', content: 'You are Chela, writing a short daily note for a university coordinator about how students are doing in a practice question bank. Use only the data given. 4 to 6 short bullet points: overall trend, weakest and strongest topics, students who may need help (by name, only if the data shows repeated losses or low averages), questions that may be worded badly (very low correct rate), and one concrete suggestion. Plain, encouraging, no greetings.' },
             { role: 'user', content: `Bank: ${bank.title}\nData: ${JSON.stringify(compact)}` },
-          ], { maxTokens: 600, temperature: 0.3, timeoutMs: 60000 })
+          ], { maxTokens: 600, temperature: 0.3, timeoutMs: 60000, noThinking: true })
           if (note.trim()) {
             await log(admin, 'insight', `Daily note: ${bank.title}`, note.trim(), bank.id)
             notes.push(`note for ${bank.title}`)

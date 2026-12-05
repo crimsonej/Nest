@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { useToast } from '@/hooks/useToast'
-import { errorMessage, studentError, formatDuration, optionLetter, questionHint, type AttemptReview, type StartedAttempt } from '@/lib/exam-prep'
+import { errorMessage, studentError, formatDuration, groupByKind, kindLabel, optionLetter, questionHint, type AttemptReview, type QuestionKind, type StartedAttempt } from '@/lib/exam-prep'
 
 interface QuizPlayerProps {
   attempt: StartedAttempt
@@ -32,7 +32,17 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
   const [now, setNow] = useState(() => Date.now())
   const submittedRef = useRef(false)
 
-  const questions = attempt.questions
+  // Grouped like the Huawei papers: single choice, then multiple choice, then true or false.
+  const questions = useMemo(() => groupByKind(attempt.questions), [attempt.questions])
+  const sections = useMemo(() => {
+    const list: { kind: QuestionKind; start: number; count: number }[] = []
+    questions.forEach((q, i) => {
+      const last = list[list.length - 1]
+      if (last && last.kind === q.kind) last.count += 1
+      else list.push({ kind: q.kind, start: i, count: 1 })
+    })
+    return list
+  }, [questions])
   const question = questions[index]
   const remaining = Math.max(0, (new Date(attempt.deadline_at).getTime() - now) / 1000)
   const answeredCount = questions.filter((q) => (answers[q.id] || []).length > 0).length
@@ -130,8 +140,13 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
   const unanswered = questions.length - answeredCount
 
   const grid = (
+    <div className="space-y-3">
+      {sections.map((section) => (
+        <div key={section.kind}>
+          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-text-muted">{kindLabel(section.kind)} · {section.count}</p>
     <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-5">
-      {questions.map((q, i) => {
+      {questions.slice(section.start, section.start + section.count).map((q, offset) => {
+        const i = section.start + offset
         const answered = (answers[q.id] || []).length > 0
         return (
           <button
@@ -152,7 +167,12 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
         )
       })}
     </div>
+        </div>
+      ))}
+    </div>
   )
+
+  const currentSection = sections.find((section) => index >= section.start && index < section.start + section.count)
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col bg-background text-text-primary" role="dialog" aria-modal="true" aria-label={attempt.bank_title}>
@@ -184,9 +204,24 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
           <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
               <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">Question {index + 1} of {questions.length}</span>
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-1',
+                  question.kind === 'multiple' ? 'bg-secondary/15 text-secondary' : question.kind === 'true_false' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'
+                )}
+              >
+                {kindLabel(question.kind)}
+              </span>
               <span className="rounded-full bg-surface-hover px-2.5 py-1 text-text-secondary">{question.topic_name}</span>
               {flagged.has(question.id) && <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2.5 py-1 text-warning"><Flag className="h-3 w-3" /> Flagged</span>}
             </div>
+
+            {currentSection && index === currentSection.start && sections.length > 1 && (
+              <p className="mt-4 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs text-text-secondary">
+                <span className="font-bold text-text-primary">Part {sections.indexOf(currentSection) + 1}: {kindLabel(currentSection.kind)}</span>
+                {' · '}{currentSection.count} question{currentSection.count === 1 ? '' : 's'} · {questionHint(currentSection)}
+              </p>
+            )}
 
             <h2 className="mt-4 whitespace-pre-wrap text-base font-semibold leading-relaxed sm:text-lg">{question.prompt}</h2>
             <p className="mt-2 text-xs font-semibold text-text-muted">{questionHint(question)}</p>

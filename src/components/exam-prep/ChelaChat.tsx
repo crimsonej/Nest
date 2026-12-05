@@ -92,6 +92,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
           bank_id: bankId,
           mode,
           help_path: helpPath,
+          topic,
           review: review ? { prompt: review.prompt, options: review.options, correct: review.correct, chosen: review.chosen, topic_name: review.topic_name } : undefined,
         }),
       })

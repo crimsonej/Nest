@@ -202,6 +202,22 @@ export function optionLetter(index: number) {
   return String.fromCharCode(65 + index)
 }
 
+/** Tests and results are grouped like the Huawei papers: single choice, multiple choice, true or false. */
+export const QUESTION_KIND_ORDER: QuestionKind[] = ['single', 'multiple', 'true_false']
+
+export function kindLabel(kind: QuestionKind) {
+  if (kind === 'multiple') return 'Multiple choice'
+  if (kind === 'true_false') return 'True or false'
+  return 'Single choice'
+}
+
+/** Same questions, grouped by kind (order inside each group kept). */
+export function groupByKind<T extends { kind: QuestionKind }>(questions: T[]): T[] {
+  return QUESTION_KIND_ORDER.flatMap((kind) => questions.filter((q) => (q.kind || 'single') === kind)).concat(
+    questions.filter((q) => !QUESTION_KIND_ORDER.includes(q.kind))
+  )
+}
+
 export function questionHint(question: { kind: QuestionKind }) {
   if (question.kind === 'multiple') return 'Select all that apply'
   if (question.kind === 'true_false') return 'True or false'

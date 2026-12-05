@@ -1,22 +1,25 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CheckCircle2, Hourglass, Sparkles, Trophy, X, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
-import { formatDuration, formatMinutesLeft, optionLetter, questionHint, type AttemptReview, type ReviewQuestion } from '@/lib/exam-prep'
+import { formatDuration, formatMinutesLeft, groupByKind, kindLabel, optionLetter, questionHint, type AttemptReview, type ReviewQuestion } from '@/lib/exam-prep'
 
 interface QuizReviewProps {
   review: AttemptReview
   onClose: () => void
   onAskChela?: (question: ReviewQuestion) => void
+  /** Set when staff open a student's test: wording changes and the cooldown note is hidden. */
+  studentName?: string
 }
 
 type Filter = 'all' | 'wrong' | 'right'
 
 /** Results shown right after a test: score, topic breakdown, cooldown, then every question. */
-export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
+export function QuizReview({ review, onClose, onAskChela, studentName }: QuizReviewProps) {
+  const staffView = Boolean(studentName)
   const [mounted, setMounted] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [now, setNow] = useState(() => Date.now())
@@ -36,9 +39,10 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
   const cooldownLeft = formatMinutesLeft(review.cooldown_until, now)
   const topics = Object.values(review.topic_results || {}).sort((a, b) => a.right / a.total - b.right / b.total)
 
+  // Grouped like the papers: single choice, multiple choice, true or false.
   const shown = useMemo(
     () =>
-      review.questions
+      groupByKind(review.questions)
         .map((question, index) => ({ question, number: index + 1 }))
         .filter(({ question }) => filter === 'all' || (filter === 'wrong' ? !question.is_correct : question.is_correct)),
     [filter, review.questions]
@@ -52,7 +56,7 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
         <button type="button" onClick={onClose} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-text-muted hover:bg-surface-hover hover:text-text-primary" aria-label="Close results">
           <X className="h-5 w-5" />
         </button>
-        <p className="min-w-0 flex-1 truncate text-sm font-bold">{review.bank_title}: results</p>
+        <p className="min-w-0 flex-1 truncate text-sm font-bold">{staffView ? `${studentName}: ${review.bank_title} test` : `${review.bank_title}: results`}</p>
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto">
@@ -63,9 +67,9 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
               <div className="flex-1">
                 <p className={cn('flex items-center gap-2 text-lg font-black', review.passed ? 'text-success' : 'text-danger')}>
                   {review.passed ? <Trophy className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
-                  {review.passed ? 'Passed. That’s a win!' : 'Not passed this time'}
+                  {staffView ? (review.passed ? 'Passed' : 'Not passed') : review.passed ? 'Passed. That’s a win!' : 'Not passed this time'}
                 </p>
-                <p className="mt-1 text-sm text-text-secondary">You got {review.score} of {review.total} right. The pass mark is {review.pass_mark}%.</p>
+                <p className="mt-1 text-sm text-text-secondary">{staffView ? `${studentName} got` : 'You got'} {review.score} of {review.total} right. The pass mark is {review.pass_mark}%.</p>
                 <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
                   <Stat label="Correct" value={review.score} />
                   <Stat label="Wrong" value={wrongCount} />
@@ -75,6 +79,7 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
             </div>
           </section>
 
+          {!staffView && (
           <section className="mt-4 flex items-start gap-3 rounded-2xl border border-border bg-surface p-4">
             <Hourglass className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <div className="text-sm">
@@ -84,10 +89,11 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
               </p>
             </div>
           </section>
+          )}
 
           {topics.length > 0 && (
             <section className="mt-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-              <h2 className="text-sm font-bold">How you did by topic</h2>
+              <h2 className="text-sm font-bold">{staffView ? 'By topic' : 'How you did by topic'}</h2>
               <ul className="mt-3 space-y-3">
                 {topics.map((topic) => {
                   const pct = Math.round((topic.right / topic.total) * 100)
@@ -120,15 +126,21 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
           </div>
 
           <ol className="mt-4 space-y-4">
-            {shown.map(({ question, number }) => (
-              <li key={question.id} className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+            {shown.map(({ question, number }, position) => (
+              <Fragment key={question.id}>
+              {(position === 0 || shown[position - 1].question.kind !== question.kind) && (
+                <li className="pt-2 text-xs font-bold uppercase tracking-wider text-text-muted" aria-hidden="true">
+                  {kindLabel(question.kind)} · {shown.filter((item) => item.question.kind === question.kind).length}
+                </li>
+              )}
+              <li className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
                 <div className="flex items-start gap-3">
                   <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white', question.is_correct ? 'bg-success' : 'bg-danger')} aria-label={question.is_correct ? 'Correct' : 'Wrong'}>
                     {question.is_correct ? <Check className="h-4 w-4" /> : <X className="h-4 w-4" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-text-muted">
-                      Question {number} · {question.topic_name} · {questionHint(question)}
+                      Question {number} · {kindLabel(question.kind)} · {question.topic_name} · {questionHint(question)}
                       {question.chosen.length === 0 && <span className="ml-1 text-warning">· Not answered</span>}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap text-sm font-semibold leading-relaxed">{question.prompt}</p>
@@ -143,13 +155,28 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
                         return (
                           <li key={option.id} className={cn('flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm', isCorrect ? 'border-success/50 bg-success/10' : picked ? 'border-danger/50 bg-danger/10' : 'border-transparent')}>
                             <span className="w-4 shrink-0 font-bold text-text-muted">{optionLetter(optionIndex)}</span>
-                            <span className="flex-1">{option.text}{picked && <span className="ml-1.5 text-xs font-semibold text-text-muted">(your answer)</span>}</span>
+                            <span className="flex-1">{option.text}{picked && <span className="ml-1.5 text-xs font-semibold text-text-muted">({staffView ? 'their answer' : 'your answer'})</span>}</span>
                             {isCorrect && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Correct answer" />}
                             {picked && !isCorrect && <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-label="Wrong answer" />}
                           </li>
                         )
                       })}
                     </ul>
+                    <p className="mt-3 text-sm">
+                      <span className="font-semibold text-success">Correct answer: </span>
+                      <span className="font-semibold">
+                        {question.options
+                          .map((option, optionIndex) => (question.correct.includes(option.id) ? optionLetter(optionIndex) : null))
+                          .filter(Boolean)
+                          .join(', ')}
+                      </span>
+                      <span className="text-text-muted">
+                        {' · '}{staffView ? 'Their answer' : 'Your answer'}:{' '}
+                        {question.chosen.length
+                          ? question.options.map((option, optionIndex) => (question.chosen.includes(option.id) ? optionLetter(optionIndex) : null)).filter(Boolean).join(', ')
+                          : 'none'}
+                      </span>
+                    </p>
                     {question.explanation && (
                       <p className="mt-3 rounded-lg bg-surface-hover px-3 py-2.5 text-sm leading-relaxed text-text-secondary">
                         <span className="font-semibold text-text-primary">Why: </span>{question.explanation}
@@ -163,6 +190,7 @@ export function QuizReview({ review, onClose, onAskChela }: QuizReviewProps) {
                   </div>
                 </div>
               </li>
+              </Fragment>
             ))}
             {shown.length === 0 && (
               <li className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-text-muted">

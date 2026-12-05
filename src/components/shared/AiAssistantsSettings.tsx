@@ -264,8 +264,15 @@ function AssistantCard({ assistant, onSaved }: { assistant: Assistant; onSaved: 
           <Textarea label="What it does" rows={4} value={form.allowed} onChange={(e) => set('allowed', e.target.value)} helperText="One per line or as sentences." />
           <Textarea label="What it must not do" rows={4} value={form.forbidden} onChange={(e) => set('forbidden', e.target.value)} helperText="It politely refuses these and steers back to studying." />
           <div className="grid gap-4 sm:grid-cols-3">
-            <Input label={isChela ? 'Messages per student / day' : 'Requests per user / day'} type="number" min={0} max={1000} value={form.daily_limit}
-              onChange={(e) => set('daily_limit', Math.max(0, Math.min(1000, Number(e.target.value) || 0)))} helperText="Staff are not limited" />
+            {isChela ? (
+              <div>
+                <span className="block text-sm font-semibold text-text-primary">Messages per student</span>
+                <p className="mt-2 rounded-xl border border-border bg-surface-hover/40 px-3 py-2.5 text-sm text-text-secondary">No limit</p>
+              </div>
+            ) : (
+              <Input label="Requests per user / day" type="number" min={0} max={1000} value={form.daily_limit}
+                onChange={(e) => set('daily_limit', Math.max(0, Math.min(1000, Number(e.target.value) || 0)))} helperText="Staff are not limited" />
+            )}
             <Input label="Longest reply (tokens)" type="number" min={100} max={4000} value={form.max_reply_tokens}
               onChange={(e) => set('max_reply_tokens', Math.max(100, Math.min(4000, Number(e.target.value) || 700)))} />
             <Input label="Creativity (0–1.5)" type="number" min={0} max={1.5} step={0.1} value={form.temperature}

@@ -41,7 +41,8 @@ const ENV_KEYS: Record<AiProvider, string | undefined> = {
 }
 
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  nvidia: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  // Tested on the Nest key: smart and the fastest of the strong models.
+  nvidia: 'nvidia/nemotron-3-ultra-550b-a55b',
   gemini: 'gemini-2.5-flash',
   openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
   claude: 'claude-haiku-5-5',
