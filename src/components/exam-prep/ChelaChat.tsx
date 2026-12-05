@@ -3,8 +3,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, Send, Sparkles, X, RotateCcw } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { Send, Sparkles, X, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import type { ReviewQuestion } from '@/lib/exam-prep'
@@ -13,6 +13,17 @@ interface Message {
   role: 'user' | 'assistant'
   content: string
   error?: boolean
+  /** A fresh reply that is still being typed out on screen. */
+  typing?: boolean
+}
+
+type ThinkingKind = 'chat' | 'explain' | 'help' | 'staff'
+
+const THINKING_STEPS: Record<ThinkingKind, string[]> = {
+  chat: ['Reading your question…', 'Looking at your results…', 'Thinking it through…', 'Writing a reply…'],
+  explain: ['Looking at the question…', 'Working out the answer step by step…', 'Checking why each option is right or wrong…', 'Writing it up for you…'],
+  help: ['Reading your question…', 'Looking through the Help page…', 'Finding the right steps…', 'Writing a reply…'],
+  staff: ['Reading the question…', 'Going through the results…', 'Spotting patterns…', 'Writing a summary…'],
 }
 
 export interface ChelaSeed {
@@ -53,6 +64,8 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [remaining, setRemaining] = useState<number | null>(null)
+  const [thinkingKind, setThinkingKind] = useState<ThinkingKind>('chat')
+  const scrollToEnd = () => listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeed = useRef<number | null>(null)
@@ -82,6 +95,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
     const next: Message[] = [...messages.filter((m) => !m.error), { role: 'user', content }]
     setMessages(next)
     setInput('')
+    setThinkingKind(staff ? 'staff' : review ? 'explain' : topic === 'help' ? 'help' : 'chat')
     setLoading(true)
     try {
       const response = await fetch('/api/chela', {
@@ -98,7 +112,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || `${name} could not answer right now.`)
-      setMessages((current) => [...current, { role: 'assistant', content: data.reply }])
+      setMessages((current) => [...current, { role: 'assistant', content: data.reply, typing: true }])
       if (typeof data.remaining === 'number') setRemaining(data.remaining)
     } catch (error) {
       const fallback = `${name} is taking a short break. Please try again in a few minutes.`
@@ -192,15 +206,23 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
                       message.role === 'user' ? 'rounded-tr-md bg-primary text-white' : message.error ? 'rounded-tl-md border border-danger/40 bg-danger/10 text-danger' : 'rounded-tl-md bg-surface-hover text-text-primary'
                     )}
                   >
-                    {message.role === 'assistant' && !message.error ? <RichText text={message.content} /> : <p className="whitespace-pre-wrap">{message.content}</p>}
+                    {message.role === 'assistant' && !message.error ? (
+                      message.typing ? (
+                        <TypedReply
+                          text={message.content}
+                          onProgress={scrollToEnd}
+                          onDone={() => setMessages((current) => current.map((item, index) => (index === i ? { ...item, typing: false } : item)))}
+                        />
+                      ) : (
+                        <RichText text={message.content} />
+                      )
+                    ) : (
+                      <p className="whitespace-pre-wrap">{message.content}</p>
+                    )}
                   </div>
                 </div>
               ))}
-              {loading && (
-                <div className="flex items-center gap-2 text-xs text-text-muted">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" /> {name} is thinking…
-                </div>
-              )}
+              <AnimatePresence>{loading && <ThinkingBubble key="thinking" name={name} kind={thinkingKind} />}</AnimatePresence>
             </div>
 
             <form
@@ -235,6 +257,100 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
         )}
       </AnimatePresence>
     </>
+  )
+}
+
+/** Shown while Chela works: bouncing dots and what she is doing right now. */
+function ThinkingBubble({ name, kind }: { name: string; kind: ThinkingKind }) {
+  const reduceMotion = useReducedMotion()
+  const steps = THINKING_STEPS[kind]
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setStep((value) => Math.min(value + 1, steps.length - 1)), kind === 'explain' ? 3200 : 1800)
+    return () => window.clearInterval(timer)
+  }, [kind, steps.length])
+
+  return (
+    <motion.div
+      className="flex items-start gap-2"
+      initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+      role="status"
+      aria-label={`${name} is thinking`}
+    >
+      <motion.span
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-secondary text-white"
+        animate={reduceMotion ? undefined : { scale: [1, 1.08, 1] }}
+        transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+      </motion.span>
+      <div className="rounded-2xl rounded-tl-md bg-surface-hover px-3.5 py-2.5">
+        <div className="flex items-center gap-1" aria-hidden="true">
+          {[0, 1, 2].map((dot) => (
+            <motion.span
+              key={dot}
+              className="h-2 w-2 rounded-full bg-primary"
+              animate={reduceMotion ? { opacity: [0.4, 1, 0.4] } : { y: [0, -5, 0], opacity: [0.5, 1, 0.5] }}
+              transition={{ duration: 0.9, repeat: Infinity, delay: dot * 0.15, ease: 'easeInOut' }}
+            />
+          ))}
+        </div>
+        <AnimatePresence mode="wait">
+          <motion.p
+            key={step}
+            className="mt-1.5 text-[11px] font-medium text-text-muted"
+            initial={reduceMotion ? false : { opacity: 0, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
+            transition={{ duration: 0.2 }}
+          >
+            {steps[step]}
+          </motion.p>
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  )
+}
+
+/** Types a fresh reply out quickly (about 1–2 seconds whatever its length). Tap to show it all. */
+function TypedReply({ text, onDone, onProgress }: { text: string; onDone: () => void; onProgress?: () => void }) {
+  const reduceMotion = useReducedMotion()
+  const [shown, setShown] = useState(reduceMotion ? text.length : 0)
+  const doneRef = useRef(false)
+
+  useEffect(() => {
+    if (reduceMotion) {
+      onDone()
+      return
+    }
+    const step = Math.max(2, Math.ceil(text.length / 90))
+    const timer = window.setInterval(() => {
+      setShown((value) => {
+        const next = Math.min(text.length, value + step)
+        if (next >= text.length) window.clearInterval(timer)
+        return next
+      })
+    }, 16)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text])
+
+  useEffect(() => {
+    onProgress?.()
+    if (shown >= text.length && !doneRef.current) {
+      doneRef.current = true
+      onDone()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+
+  return (
+    <div onClick={() => setShown(text.length)} className="cursor-text">
+      <RichText text={text.slice(0, shown)} />
+      {shown < text.length && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-primary align-baseline" aria-hidden="true" />}
+    </div>
   )
 }
 
