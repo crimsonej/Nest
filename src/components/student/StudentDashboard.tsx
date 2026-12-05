@@ -17,6 +17,7 @@ import { ErrorBanner } from '../ui/ErrorBanner'
 import { EmptyState } from '../ui/EmptyState'
 import { getStudentCourseUnitIds } from '@/lib/faculty-access'
 import { CountdownWidget } from '@/components/shared/CountdownWidget'
+import { givenName } from '@/lib/given-name'
 import { ExamCountdown, nextExam } from '@/components/exam-prep/ExamCountdown'
 import type { ExamBank } from '@/lib/exam-prep'
 import { reportStudentQuery } from '@/lib/student-query-diagnostics'
@@ -322,7 +323,7 @@ export function StudentDashboard() {
               <span>Student Workspace · Ndejje University</span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white sm:text-4xl">
-              Welcome back, {user?.full_name?.split(' ')[0] || 'Student'}
+              {givenName(user?.full_name) ? `Welcome back, ${givenName(user?.full_name)}` : 'Welcome back!'}
             </h1>
             <p className="workspace-hero-copy mt-2 max-w-xl text-xs font-medium sm:text-sm">
               Track active coursework deadlines, manage project group tasks, and monitor your academic progress.

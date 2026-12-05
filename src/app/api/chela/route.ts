@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { platformLabel } from '@/lib/help'
+import { givenName } from '@/lib/given-name'
 import { buildSystemPrompt, chatComplete, getAssistantConfig, recordUsage, type ChatMessage } from '@/lib/ai/server'
 
 export const runtime = 'edge'
@@ -199,7 +200,10 @@ export async function POST(request: Request) {
       ])
 
       const fullName = String(meRes.data?.full_name || '').trim()
-      if (fullName) {
+      const knownGiven = givenName(fullName)
+      if (fullName && knownGiven) {
+        contextParts.push(`The student's given name is ${knownGiven} (full name "${fullName}"). Call them ${knownGiven} now and then, warmly but not in every message. Never use their surname.`)
+      } else if (fullName) {
         contextParts.push(
           `The student's name is "${fullName}". Address them by their given (first) name only, now and then and warmly, not in every message. ` +
             'Never use their surname (family name), alone or with the given name. In Uganda names are often written surname first, ' +
