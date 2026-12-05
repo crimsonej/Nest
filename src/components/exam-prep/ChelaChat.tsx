@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Send, Sparkles, X, RotateCcw } from 'lucide-react'
+import { History, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import type { ReviewQuestion } from '@/lib/exam-prep'
@@ -70,6 +70,57 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeed = useRef<number | null>(null)
 
+  // Chat sessions: the conversation is saved, survives a refresh and can be reopened.
+  const chatContext: 'study' | 'help' | 'staff' = staff ? 'staff' : topic === 'help' ? 'help' : 'study'
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [sessions, setSessions] = useState<{ id: string; title: string; updated_at: string }[]>([])
+  const restored = useRef(false)
+  const messagesRef = useRef<Message[]>([])
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+
+  const openSession = async (id: string) => {
+    const { data } = await supabase.from('chela_messages').select('role, content').eq('session_id', id).order('created_at').limit(200)
+    setMessages(((data as Message[]) || []).map((m) => ({ role: m.role, content: m.content })))
+    setSessionId(id)
+    setHistoryOpen(false)
+  }
+
+  const loadSessions = async () => {
+    let query = supabase.from('chela_sessions').select('id, title, updated_at').eq('context', chatContext).order('updated_at', { ascending: false }).limit(30)
+    if (bankId && chatContext !== 'help') query = query.eq('bank_id', bankId)
+    const { data } = await query
+    setSessions((data as typeof sessions) || [])
+    return (data as typeof sessions) || []
+  }
+
+  // Reopen the latest chat (from the last two weeks) when the page loads.
+  useEffect(() => {
+    if (restored.current || enabled !== true) return
+    restored.current = true
+    loadSessions().then((list) => {
+      const latest = list[0]
+      // Never replace a conversation the person has already started (e.g. "Ask Chela" on a question).
+      if (latest && Date.now() - new Date(latest.updated_at).getTime() < 14 * 24 * 60 * 60 * 1000 && messagesRef.current.length === 0) openSession(latest.id)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, bankId, chatContext])
+
+  const newChat = () => {
+    setMessages([])
+    setSessionId(null)
+    setHistoryOpen(false)
+  }
+
+  const deleteSession = async (id: string) => {
+    if (!window.confirm('Delete this chat? This cannot be undone.')) return
+    await supabase.from('chela_sessions').delete().eq('id', id)
+    if (id === sessionId) newChat()
+    loadSessions()
+  }
+
   // Only show Chela when she can actually answer (switched on and has a key).
   useEffect(() => {
     fetch('/api/chela')
@@ -89,10 +140,11 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
     if (open) setTimeout(() => inputRef.current?.focus(), 150)
   }, [open])
 
-  async function send(text: string, review?: ReviewQuestion) {
+  async function send(text: string, review?: ReviewQuestion, fresh = false) {
     const content = text.trim()
     if (!content || loading) return
-    const next: Message[] = [...messages.filter((m) => !m.error), { role: 'user', content }]
+    // A fresh chat (e.g. "Ask Chela" on a test question) does not carry the previous conversation.
+    const next: Message[] = [...(fresh ? [] : messages.filter((m) => !m.error)), { role: 'user', content }]
     setMessages(next)
     setInput('')
     setThinkingKind(staff ? 'staff' : review ? 'explain' : topic === 'help' ? 'help' : 'chat')
@@ -103,6 +155,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: next,
+          session_id: fresh ? null : sessionId,
           bank_id: bankId,
           mode,
           help_path: helpPath,
@@ -113,6 +166,7 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || `${name} could not answer right now.`)
       setMessages((current) => [...current, { role: 'assistant', content: data.reply, typing: true }])
+      if (typeof data.session_id === 'string') setSessionId(data.session_id)
       if (typeof data.remaining === 'number') setRemaining(data.remaining)
     } catch (error) {
       const fallback = `${name} is taking a short break. Please try again in a few minutes.`
@@ -127,7 +181,10 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
     if (!seed || lastSeed.current === seed.key) return
     lastSeed.current = seed.key
     onOpenChange(true)
-    send(seed.message, seed.review)
+    // A question from a test starts its own chat.
+    restored.current = true
+    setSessionId(null)
+    send(seed.message, seed.review, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed])
 
@@ -169,9 +226,22 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
                 <p className="text-sm font-black">{name}</p>
                 <p className="text-[11px] text-white/80">{staff ? 'Ask about results, topics and students' : 'Your study buddy'}{remaining !== null ? ` · ${remaining} messages left today` : ''}</p>
               </div>
-              {messages.length > 0 && (
-                <button type="button" onClick={() => setMessages([])} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Start a new chat" title="New chat">
-                  <RotateCcw className="h-4 w-4" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!historyOpen) loadSessions()
+                  setHistoryOpen((value) => !value)
+                }}
+                className={cn('rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white', historyOpen && 'bg-white/20 text-white')}
+                aria-label="Past chats"
+                aria-expanded={historyOpen}
+                title="Past chats"
+              >
+                <History className="h-4 w-4" />
+              </button>
+              {(messages.length > 0 || historyOpen) && (
+                <button type="button" onClick={newChat} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Start a new chat" title="New chat">
+                  <Plus className="h-4 w-4" />
                 </button>
               )}
               {!inline && (
@@ -181,7 +251,37 @@ export function ChelaChat({ open, onOpenChange, bankId, seed, inline = false, mo
               )}
             </header>
 
-            <div ref={listRef} className="min-h-[240px] flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
+            {historyOpen && (
+              <div className="min-h-[240px] flex-1 overflow-y-auto px-3 py-3">
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-text-muted">Past chats</p>
+                  <button type="button" onClick={newChat} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10">
+                    <Plus className="h-3.5 w-3.5" /> New chat
+                  </button>
+                </div>
+                {sessions.length === 0 ? (
+                  <p className="px-1 py-6 text-center text-sm text-text-muted">No saved chats yet.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {sessions.map((item) => (
+                      <li key={item.id} className={cn('group flex items-center gap-1 rounded-xl', item.id === sessionId && 'bg-primary/10')}>
+                        <button type="button" onClick={() => openSession(item.id)} className="min-w-0 flex-1 rounded-xl px-3 py-2 text-left hover:bg-surface-hover">
+                          <span className="block truncate text-sm font-semibold text-text-primary">{item.title}</span>
+                          <span className="block text-[11px] text-text-muted">
+                            {new Date(item.updated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                          </span>
+                        </button>
+                        <button type="button" onClick={() => deleteSession(item.id)} className="rounded-lg p-2 text-text-muted opacity-70 hover:bg-danger/10 hover:text-danger group-hover:opacity-100" aria-label={`Delete chat: ${item.title}`}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <div ref={listRef} className={cn('min-h-[240px] flex-1 space-y-3 overflow-y-auto px-4 py-4', historyOpen && 'hidden')} aria-live="polite">
               {messages.length === 0 && (
                 <div className="space-y-3">
                   <div className="rounded-2xl rounded-tl-md bg-surface-hover px-3.5 py-2.5 text-sm leading-relaxed">

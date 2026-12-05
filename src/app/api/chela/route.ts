@@ -281,11 +281,38 @@ export async function POST(request: Request) {
     const flagged = raw.includes(DECLINE_TAG)
     const reply = raw.split(DECLINE_TAG).join('').trim()
 
+    const finalReply = reply || 'Sorry, I could not think of an answer. Try asking another way.'
     await recordUsage('chela', user.id, review ? 'explain' : 'chat', { flagged, excerpt: last.content })
-    return NextResponse.json({
-      reply: reply || 'Sorry, I could not think of an answer. Try asking another way.',
-      remaining: null,
-    })
+
+    // Save the exchange so the chat survives a refresh and can be reopened later (own chats only).
+    let sessionId: string | null = typeof body.session_id === 'string' ? body.session_id : null
+    try {
+      if (sessionId) {
+        const { data: existing } = await supabase.from('chela_sessions').select('id').eq('id', sessionId).maybeSingle()
+        if (!existing) sessionId = null
+      }
+      if (!sessionId) {
+        const context = staffMode ? 'staff' : body.topic === 'help' ? 'help' : 'study'
+        const title = last.content.replace(/\s+/g, ' ').trim().slice(0, 70) || 'New chat'
+        const { data: created } = await supabase
+          .from('chela_sessions')
+          .insert({ user_id: user.id, title, context, bank_id: typeof body.bank_id === 'string' ? body.bank_id : null })
+          .select('id')
+          .single()
+        sessionId = created?.id || null
+      }
+      if (sessionId) {
+        await supabase.from('chela_messages').insert([
+          { session_id: sessionId, role: 'user', content: last.content },
+          { session_id: sessionId, role: 'assistant', content: finalReply },
+        ])
+        await supabase.from('chela_sessions').update({ updated_at: new Date().toISOString() }).eq('id', sessionId)
+      }
+    } catch {
+      // Saving history must never stop the reply.
+    }
+
+    return NextResponse.json({ reply: finalReply, remaining: null, session_id: sessionId })
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'Unknown error'
     // Students never see AI or server errors; coordinators get the detail in Chela's activity feed.
