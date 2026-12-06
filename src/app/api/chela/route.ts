@@ -260,7 +260,7 @@ export async function POST(request: Request) {
     }
 
     contextParts.push(
-      'Keep replies short (under 200 words unless asked for more), use simple language and markdown lists where useful. ' +
+      'Keep replies short (under 200 words unless asked for more), use simple language and markdown lists where useful. Never use tables or headings (#); use short bold labels and lists instead. ' +
         'If the student pastes what looks like a question from a test that is still in progress, do not give the answer; offer to explain the concept instead.'
     )
     contextParts.push(
