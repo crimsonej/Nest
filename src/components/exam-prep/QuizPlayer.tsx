@@ -309,7 +309,7 @@ export function QuizPlayer({ attempt, onFinished }: QuizPlayerProps) {
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={() => setConfirm(null)}>
           <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-2xl" onClick={(event) => event.stopPropagation()} role="alertdialog" aria-labelledby="confirm-title">
             <h3 id="confirm-title" className="text-lg font-bold">{confirm === 'leave' ? 'Leave and submit?' : 'Submit your answers?'}</h3>
-            {confirm === 'leave' && <p className="mt-2 text-sm text-text-secondary">Leaving ends the test. Your answers so far are marked and the cooldown starts.</p>}
+            {confirm === 'leave' && <p className="mt-2 text-sm text-text-secondary">Leaving ends the test. Your answers so far are marked.</p>}
             <ul className="mt-3 space-y-1 text-sm text-text-secondary">
               <li>{answeredCount} of {questions.length} answered</li>
               {unanswered > 0 && <li className="font-semibold text-warning">{unanswered} unanswered (count as wrong)</li>}

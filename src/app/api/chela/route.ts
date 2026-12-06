@@ -269,13 +269,18 @@ export async function POST(request: Request) {
 
     // Normal chat answers directly (fast). Explaining a test question uses step-by-step thinking,
     // which is slower but more reliable where accuracy matters most.
-    const raw = await chatComplete(
-      config,
-      [{ role: 'system', content: buildSystemPrompt(config, contextParts.join('\n\n')) }, ...history],
-      review
-        ? { maxTokens: 6000, timeoutMs: 60000 }
-        : { noThinking: true, maxTokens: Math.max(config.max_reply_tokens || 0, 900), timeoutMs: 40000 }
-    )
+    const chatMessages: ChatMessage[] = [{ role: 'system', content: buildSystemPrompt(config, contextParts.join('\n\n')) }, ...history]
+    const fastOptions = { noThinking: true, maxTokens: Math.max(config.max_reply_tokens || 0, 1500), timeoutMs: 40000 }
+    let raw: string
+    try {
+      raw = await chatComplete(config, chatMessages, review ? { maxTokens: 12000, timeoutMs: 75000 } : fastOptions)
+    } catch (error) {
+      // If thinking used up the allowance (or a reply came back empty), answer again in fast mode
+      // with more room, so the student still gets a reply instead of an error.
+      const message = error instanceof Error ? error.message : ''
+      if (!/ran out of room|took too long/i.test(message)) throw error
+      raw = await chatComplete(config, chatMessages, { ...fastOptions, maxTokens: 3000 })
+    }
 
     // The tag marks a refusal so coordinators can see misuse; students never see it.
     const flagged = raw.includes(DECLINE_TAG)

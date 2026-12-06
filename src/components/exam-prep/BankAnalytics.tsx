@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { BarChart3, ChevronDown, Download, Hourglass, RefreshCw, Search, Target, Trophy, Users } from 'lucide-react'
+import { BarChart3, ChevronDown, Download, RefreshCw, Search, Target, Trophy, Users } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { createClient } from '@/lib/supabase/client'
 import { useToast } from '@/hooks/useToast'
@@ -10,7 +10,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { EmptyState } from '../ui/EmptyState'
 import { cn, formatDate, formatRelativeTime } from '@/lib/utils'
-import { errorMessage, formatMinutesLeft, masteryLabel, type AttemptReview, type BankAnalytics as Analytics, type ExamBank } from '@/lib/exam-prep'
+import { errorMessage, masteryLabel, type AttemptReview, type BankAnalytics as Analytics, type ExamBank } from '@/lib/exam-prep'
 import { QuizReview } from './QuizReview'
 
 export function BankAnalytics({ bank }: { bank: ExamBank }) {
@@ -79,15 +79,6 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
         setAnswerKeys(next)
       })
   }, [data, supabase])
-
-  async function resetCooldown(userId: string, name: string) {
-    setBusy(userId)
-    const { error } = await supabase.rpc('exam_reset_cooldown', { target_bank: bank.id, target_user: userId })
-    setBusy(null)
-    if (error) return toast.error(errorMessage(error, 'Could not reset the cooldown.'))
-    toast.success(`${name} can take a test now`)
-    load()
-  }
 
   async function resetStudent(userId: string, name: string) {
     if (!window.confirm(`Delete all of ${name}'s results in ${bank.title}? This cannot be undone.`)) return
@@ -236,14 +227,12 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
                 <th className="px-3 py-2.5 text-right">Average</th>
                 <th className="px-3 py-2.5">Best topic</th>
                 <th className="px-3 py-2.5">Weakest topic</th>
-                <th className="px-3 py-2.5">Cooldown</th>
                 <th className="px-3 py-2.5" />
               </tr>
             </thead>
             <tbody>
               {students.map((s) => {
                 const sorted = [...(s.topics || [])].filter((t) => t.answered >= 3).sort((a, b) => b.percent - a.percent)
-                const left = formatMinutesLeft(s.cooldown_until)
                 const open = expanded === s.id
                 return (
                   <Fragment key={s.id}>
@@ -262,14 +251,11 @@ export function BankAnalytics({ bank }: { bank: ExamBank }) {
                       <td className="px-3 py-3 text-right font-bold tabular-nums">{s.average ?? 0}%</td>
                       <td className="px-3 py-3 text-xs">{sorted[0] ? `${sorted[0].name} (${sorted[0].percent}%)` : '–'}</td>
                       <td className="px-3 py-3 text-xs">{sorted.length > 1 ? `${sorted[sorted.length - 1].name} (${sorted[sorted.length - 1].percent}%)` : '–'}</td>
-                      <td className="px-3 py-3 text-xs">{left ? <span className="inline-flex items-center gap-1 font-semibold text-warning"><Hourglass className="h-3.5 w-3.5" />{left}</span> : <span className="text-text-muted">Ready</span>}</td>
-                      <td className="px-3 py-3 text-right">
-                        {left && <Button size="sm" variant="outline" onClick={() => resetCooldown(s.id, s.full_name)} loading={busy === s.id}>Lift cooldown</Button>}
-                      </td>
+                      <td className="px-3 py-3" />
                     </tr>
                     {open && (
                       <tr className="border-b border-border/60 bg-surface-hover/30">
-                        <td colSpan={8} className="px-4 py-4 sm:px-5">
+                        <td colSpan={7} className="px-4 py-4 sm:px-5">
                           <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
                             {(s.topics || []).map((t) => (
                               <div key={t.topic_id}>

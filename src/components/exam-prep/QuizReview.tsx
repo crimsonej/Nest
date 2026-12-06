@@ -5,38 +5,34 @@ import { createPortal } from 'react-dom'
 import { Check, CheckCircle2, Hourglass, Sparkles, Trophy, X, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
-import { formatDuration, formatMinutesLeft, groupByKind, kindLabel, optionLetter, questionHint, type AttemptReview, type ReviewQuestion } from '@/lib/exam-prep'
+import { formatDuration, groupByKind, kindLabel, optionLetter, questionHint, type AttemptReview, type ReviewQuestion } from '@/lib/exam-prep'
 
 interface QuizReviewProps {
   review: AttemptReview
   onClose: () => void
   onAskChela?: (question: ReviewQuestion) => void
-  /** Set when staff open a student's test: wording changes and the cooldown note is hidden. */
+  /** Set when staff open a student's test: wording changes and the next-test note is hidden. */
   studentName?: string
 }
 
 type Filter = 'all' | 'wrong' | 'right'
 
-/** Results shown right after a test: score, topic breakdown, cooldown, then every question. */
+/** Results shown right after a test: score, topic breakdown, then every question. */
 export function QuizReview({ review, onClose, onAskChela, studentName }: QuizReviewProps) {
   const staffView = Boolean(studentName)
   const [mounted, setMounted] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
-  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     setMounted(true)
     document.body.style.overflow = 'hidden'
-    const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => {
       document.body.style.overflow = ''
-      window.clearInterval(timer)
     }
   }, [])
 
   const wrongCount = review.total - review.score
   const percent = Number(review.percent) || 0
-  const cooldownLeft = formatMinutesLeft(review.cooldown_until, now)
   const topics = Object.values(review.topic_results || {}).sort((a, b) => a.right / a.total - b.right / b.total)
 
   // Grouped like the papers: single choice, multiple choice, true or false.
@@ -83,9 +79,9 @@ export function QuizReview({ review, onClose, onAskChela, studentName }: QuizRev
           <section className="mt-4 flex items-start gap-3 rounded-2xl border border-border bg-surface p-4">
             <Hourglass className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <div className="text-sm">
-              <p className="font-bold">{cooldownLeft ? `Next test in ${cooldownLeft}` : 'You can take another test now'}</p>
+              <p className="font-bold">You can take another test whenever you are ready</p>
               <p className="mt-0.5 text-text-secondary">
-                Cooldown: {review.cooldown_minutes} min, set by how many questions you did, your score and how long you took. Use the time to go over your wrong answers{onAskChela ? ' with Chela' : ''}.
+                Go over your wrong answers first{onAskChela ? ' (Chela can explain any of them)' : ''}: it is the quickest way to improve.
               </p>
             </div>
           </section>

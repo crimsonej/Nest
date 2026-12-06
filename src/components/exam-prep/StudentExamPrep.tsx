@@ -275,7 +275,6 @@ export function StudentExamPrep() {
                     disabled={Boolean(cooldownLeft) || availableQuestions === 0 || (mode === 'topics' && selectedTopics.size === 0)}>
                     <Play className="h-4 w-4" /> Start {effectiveCount}-question test
                   </Button>
-                  <p className="mt-2 text-center text-[11px] text-text-muted">After each test there is a 30–60 minute cooldown, depending on its size, your score and your pace.</p>
                 </div>
               </Card>
 

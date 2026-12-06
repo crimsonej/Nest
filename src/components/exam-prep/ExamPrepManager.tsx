@@ -203,7 +203,6 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
   const num = (v: string, min: number, max: number, fallback: number) => Math.min(max, Math.max(min, Number(v) || fallback))
 
   async function save() {
-    if (form.cooldown_max_minutes < form.cooldown_min_minutes) return toast.error('The longest cooldown must be at least the shortest.')
     setSaving(true)
     const { error } = await supabase.from('exam_banks').update({
       title: form.title.trim(),
@@ -214,8 +213,6 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
       default_questions: Math.min(form.default_questions, form.max_questions),
       pass_mark: form.pass_mark,
       seconds_per_question: form.seconds_per_question,
-      cooldown_min_minutes: form.cooldown_min_minutes,
-      cooldown_max_minutes: form.cooldown_max_minutes,
       exam_at: examAt ? new Date(examAt).toISOString() : null,
       exam_venue: form.exam_venue?.trim() || null,
       exam_duration_minutes: form.exam_duration_minutes || null,
@@ -286,17 +283,6 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
             )}
           </div>
 
-          <div>
-            <h3 className="text-sm font-bold">Cooldown between tests</h3>
-            <p className="mt-0.5 text-xs text-text-muted">
-              Each student waits between the shortest and longest time after a test. It is longer for big tests, low scores and rushed answers (under 25 seconds per question).
-            </p>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Input label="Shortest (minutes)" type="number" min={0} max={1440} value={form.cooldown_min_minutes} onChange={(e) => set('cooldown_min_minutes', num(e.target.value, 0, 1440, 30))} />
-              <Input label="Longest (minutes)" type="number" min={0} max={1440} value={form.cooldown_max_minutes} onChange={(e) => set('cooldown_max_minutes', num(e.target.value, 0, 1440, 60))} />
-            </div>
-          </div>
-
           <div className="flex justify-end"><Button onClick={save} loading={saving}>Save settings</Button></div>
         </div>
       </Card>
@@ -306,7 +292,7 @@ function BankSettings({ bank, units, onSaved, onDeleted }: { bank: ExamBank; uni
           <h3 className="text-sm font-bold text-danger">Reset</h3>
           <div>
             <p className="text-sm font-semibold">Reset all results</p>
-            <p className="text-xs text-text-muted">Clears every student&apos;s tests, topic progress and cooldowns, for example at the start of a new semester. Questions stay.</p>
+            <p className="text-xs text-text-muted">Clears every student&apos;s tests and topic progress, for example at the start of a new semester. Questions stay.</p>
             <Button size="sm" variant="outline" className="mt-2" onClick={resetAll}>Reset results</Button>
           </div>
           <div>
